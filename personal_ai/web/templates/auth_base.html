@@ -1,0 +1,34 @@
+{% from "_icons.html" import icon %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Personal AI{% endblock %} · Personal AI</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="auth">
+  <section class="auth-brand">
+    <a class="logo" href="/"><span class="logo-mark">{{ icon("sparkle") }}</span>Personal AI</a>
+    <div>
+      <h2>Your daily briefing, written for you.</h2>
+      <p class="lead">News, weather, markets and the topics you follow, gathered and summarised by your personal AI agent.</p>
+      <ul class="auth-points">
+        <li>{{ icon("news") }}Pick the topics and sources for each section</li>
+        <li>{{ icon("clock") }}Delivered on your schedule, in your time zone</li>
+        <li>{{ icon("shield") }}Every sign-in and change is logged and auditable</li>
+      </ul>
+    </div>
+    <div class="foot">© Personal AI</div>
+  </section>
+  <section class="auth-panel">
+    <div class="auth-box">
+      {% if msg %}<div class="alert ok" role="status">{{ icon("check-circle") }}<div class="grow">{{ msg }}</div></div>{% endif %}
+      {% if error %}<div class="alert bad" role="alert">{{ icon("alert") }}<div class="grow">{{ error }}</div></div>{% endif %}
+      {% block content %}{% endblock %}
+    </div>
+  </section>
+</div>
+</body>
+</html>

@@ -1,0 +1,57 @@
+{% from "_icons.html" import icon %}
+{% set path = request.url.path %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Personal AI{% endblock %} · Personal AI</title>
+  {% if running %}<meta http-equiv="refresh" content="4">{% endif %}
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <a class="logo" href="/"><span class="logo-mark">{{ icon("sparkle") }}</span>Personal AI</a>
+    <div class="nav-label">Workspace</div>
+    <nav class="nav">
+      <a href="/dashboard" class="{{ 'active' if path == '/dashboard' or (path.startswith('/sections') and not path.startswith('/sections/new')) }}">{{ icon("dashboard") }}Dashboard</a>
+      <a href="/sections/new" class="{{ 'active' if path.startswith('/sections/new') }}">{{ icon("plus") }}Add section</a>
+      {% if user.role == 'admin' %}<a href="/team-reports" class="{{ 'active' if path.startswith('/team-reports') }}">{{ icon("calendar") }}Weekly work upload</a>{% endif %}
+      <a href="/account" class="{{ 'active' if path == '/account' }}">{{ icon("user") }}Account</a>
+    </nav>
+    {% if user.role == 'admin' %}
+    <div class="nav-label">Administration</div>
+    <nav class="nav">
+      <a href="/admin/users" class="{{ 'active' if path.startswith('/admin/users') }}">{{ icon("users") }}Users</a>
+      <a href="/admin/activity" class="{{ 'active' if path.startswith('/admin/activity') }}">{{ icon("activity") }}Activity log</a>
+      <a href="/admin/runs" class="{{ 'active' if path.startswith('/admin/runs') }}">{{ icon("layers") }}Section runs</a>
+      <a href="/docs" target="_blank" rel="noopener">{{ icon("code") }}API docs{{ icon("external", "i ext") }}</a>
+    </nav>
+    {% endif %}
+    <div class="sidebar-foot">
+      <span class="avatar dark">{{ user.full_name|initials }}</span>
+      <div class="who"><b>{{ user.full_name }}</b><span>{{ user.email }}</span></div>
+      <form method="post" action="/logout" class="inline">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="icon-btn" title="Sign out" aria-label="Sign out">{{ icon("logout") }}</button>
+      </form>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <div class="crumbs">{% block crumbs %}<b>{{ self.title() }}</b>{% endblock %}</div>
+      <div class="topbar-right">
+        {% if user.role == 'admin' %}<span class="badge brand">Admin</span>{% endif %}
+        <span>{{ user.timezone }}</span>
+      </div>
+    </header>
+    <main class="content">
+      {% if msg %}<div class="alert ok" role="status">{{ icon("check-circle") }}<div class="grow">{{ msg }}</div></div>{% endif %}
+      {% if error %}<div class="alert bad" role="alert">{{ icon("alert") }}<div class="grow">{{ error }}</div></div>{% endif %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+</body>
+</html>

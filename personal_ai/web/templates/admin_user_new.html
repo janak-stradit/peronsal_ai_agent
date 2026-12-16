@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Add user{% endblock %}
+{% block crumbs %}Administration <span>/</span> <a href="/admin/users">Users</a> <span>/</span> <b>Add user</b>{% endblock %}
+{% block content %}
+<a class="back" href="/admin/users">{{ icon("arrow-left") }}Back to users</a>
+<div class="page-head"><div><h1>Add a user</h1><p>They'll get an email with a link to set their own password. The link works for 72 hours.</p></div></div>
+<form method="post" action="/admin/users/new" class="card" style="max-width:640px">
+  <div class="card-body form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field"><span>Full name</span><input name="full_name" value="{{ form.full_name or '' }}" required maxlength="200" placeholder="Jane Doe"></label>
+    <label class="field"><span>Email</span><input type="email" name="email" value="{{ form.email or '' }}" required placeholder="jane@company.com"></label>
+    <label class="field"><span>Role</span>
+      <select name="role">
+        <option value="user" {% if form.role != 'admin' %}selected{% endif %}>User: uses their own briefings</option>
+        <option value="admin" {% if form.role == 'admin' %}selected{% endif %}>Admin: also manages users and sees all activity</option>
+      </select></label>
+  </div>
+  <div class="card-foot"><a class="btn" href="/admin/users">Cancel</a><button class="btn primary">{{ icon("mail") }}Create and send invite</button></div>
+</form>
+{% endblock %}

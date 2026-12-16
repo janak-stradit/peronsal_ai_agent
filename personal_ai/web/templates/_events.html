@@ -1,0 +1,31 @@
+{# Event cards: date badge, image, name, time and venue, distance, category, price and a tickets link. #}
+{% macro event_cards(settings, data, summary_md="", compact=false) %}
+{% set MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'] %}
+{% set events = USE_CASES['events'].shown(settings, data or {}) %}
+{% set tip = wx_advice(summary_md) if summary_md and not summary_md.startswith('## ') else '' %}
+{% if not events %}
+  <p class="muted">No events found within {{ settings.radius or 10 }} miles of {{ settings.location.name }} in the next {{ settings.days or 7 }} days.</p>
+{% else %}
+{% if tip and not compact %}<div class="wx-tip">✨ {{ tip }}</div>{% endif %}
+<div class="ev-list {{ 'compact' if compact }}">
+  {% for e in (events[:4] if compact else events) %}
+  {% set day, time = ev_when(e) %}
+  <a class="ev-card" href="{{ e.url }}" target="_blank" rel="noopener">
+    <span class="ev-date">{% if e.date %}<small>{{ MONTHS[(e.date[5:7]|int) - 1] }}</small><b>{{ e.date[8:10]|int }}</b><small>{{ day[:3] }}</small>{% else %}<small>TBA</small>{% endif %}</span>
+    {% if e.image and not compact %}<img class="ev-img" src="{{ e.image }}" alt="" loading="lazy">{% endif %}
+    <span class="ev-body">
+      <b class="ev-name">{{ e.name }}</b>
+      <span class="ev-meta">{% if time %}{{ time }} · {% endif %}{{ e.venue }}{% if e.distance is not none %} · {{ '%.1f'|format(e.distance) }} mi{% endif %}</span>
+      {% if not compact %}<span class="ev-tags">
+        {% if e.genre and e.genre != 'Undefined' %}<span class="ev-chip">{{ e.genre }}</span>{% elif e.category %}<span class="ev-chip">{{ e.category }}</span>{% endif %}
+        {% if ev_price(e) %}<span class="ev-chip price">{{ ev_price(e) }}</span>{% endif %}
+        {% if e.status == 'rescheduled' %}<span class="ev-chip warn">Rescheduled</span>{% endif %}
+      </span>{% endif %}
+    </span>
+    {% if not compact %}<span class="ev-cta">Tickets ↗</span>{% endif %}
+  </a>
+  {% endfor %}
+</div>
+{% if compact and events|length > 4 %}<p class="hint" style="margin-top:6px">+ {{ events|length - 4 }} more</p>{% endif %}
+{% endif %}
+{% endmacro %}

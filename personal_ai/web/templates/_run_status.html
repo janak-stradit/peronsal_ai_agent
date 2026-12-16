@@ -1,0 +1,7 @@
+{%- macro run_badge(status) -%}
+{%- if status == 'succeeded' -%}<span class="badge dot ok">Delivered</span>
+{%- elif status == 'partial' -%}<span class="badge dot warn">Delivered with notes</span>
+{%- elif status == 'failed' -%}<span class="badge dot bad">Failed</span>
+{%- elif status == 'running' -%}<span class="badge brand"><span class="spinner"></span>Running</span>
+{%- else -%}<span class="badge">Not run yet</span>{%- endif -%}
+{%- endmacro -%}

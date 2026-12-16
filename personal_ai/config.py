@@ -1,0 +1,145 @@
+"""Settings, read from environment variables (and an optional .env file in the project root)."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+def load_dotenv(path: Path = PROJECT_ROOT / ".env") -> None:
+    """Minimal .env loader: KEY=VALUE lines; existing environment variables win."""
+    if not path.exists():
+        return
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+def _bool(value: str | None, default: bool) -> bool:
+    if value is None or value == "":
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+@dataclass(frozen=True)
+class Settings:
+    # Database
+    pg_host: str = "localhost"
+    pg_port: int = 5432
+    pg_user: str = "postgres"
+    pg_password: str = "root"
+    pg_database: str = "personal_ai"
+
+    # LLM provider: "anthropic" (Claude API, local dev), "aws" (Claude Platform on AWS),
+    # "bedrock" (Amazon Bedrock - no web search tool, no server-side fallbacks),
+    # or "zerouter" (OpenAI-compatible router - no web search tool, no server-side fallbacks).
+    llm_provider: str = "anthropic"
+    zerouter_api_key: str = ""
+    zerouter_api_base: str = "https://api.zerouter.ai/v1"
+    zerouter_model: str = ""
+    zerouter_price_in: float | None = None     # USD per 1M input tokens, for the cost ledger
+    zerouter_price_out: float | None = None    # USD per 1M output tokens
+    aws_region: str = "us-east-1"
+    model_filter: str = "claude-haiku-5-5"     # relevance scoring
+    model_writer: str = "claude-sonnet-5-5"    # digest writing
+    writer_effort: str = "low"                 # low | medium | high
+    web_search: bool = True                    # watchlist gap-filling via web search
+    web_search_max_uses: int = 8
+
+    # Digest
+    digest_max_items: int = 40                 # articles handed to the writer
+    digest_min_relevance: float = 0.5
+    principal_profile: str = ""                # optional override of the default reader profile
+
+    # Delivery (SMTP works with Gmail, Microsoft 365 and Amazon SES SMTP)
+    digest_to: str = ""
+    digest_from: str = ""
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    outbox_dir: Path = PROJECT_ROOT / "outbox"
+
+    # Web app (login + admin)
+    app_base_url: str = "http://127.0.0.1:8000"  # used in emailed links
+    allow_signup: bool = True                    # False = invite-only (admin adds users)
+    session_days: int = 7
+    cookie_secure: bool = False                  # True behind HTTPS
+    mail_from: str = ""                          # sender for account emails; falls back to digest_from
+
+    # Sections (phase 2): data provider keys; providers without a key are skipped
+    gnews_api_key: str = ""
+    newsapi_key: str = ""
+    weatherapi_key: str = ""
+    ticketmaster_api_key: str = ""
+    serpapi_api_key: str = ""
+    scheduler_enabled: bool = True               # run due sections inside the web server
+
+    @property
+    def smtp_configured(self) -> bool:
+        return bool(self.smtp_host and self.digest_to and self.digest_from)
+
+    @property
+    def web_search_available(self) -> bool:
+        return self.web_search and self.llm_provider in {"anthropic", "aws"}
+
+
+def _float(value: str | None) -> float | None:
+    return float(value) if value not in (None, "") else None
+
+
+def load_settings() -> Settings:
+    load_dotenv()
+    e = os.environ.get
+    provider = e("LLM_PROVIDER", "anthropic").lower()
+    zr_model = e("ZEROUTER_LLM_MODEL", "")
+    model_filter = e("MODEL_FILTER", "claude-haiku-5-5")
+    model_writer = e("MODEL_WRITER", "claude-sonnet-5-5")
+    if provider == "zerouter" and zr_model:  # Claude model names mean nothing to the router
+        model_filter = zr_model if model_filter.startswith("claude-") else model_filter
+        model_writer = zr_model if model_writer.startswith("claude-") else model_writer
+    return Settings(
+        pg_host=e("PGHOST", "localhost"),
+        pg_port=int(e("PGPORT", "5432")),
+        pg_user=e("PGUSER", "postgres"),
+        pg_password=e("PGPASSWORD", "root"),
+        pg_database=e("PGDATABASE", "personal_ai"),
+        llm_provider=provider,
+        zerouter_api_key=e("ZEROUTER_API_KEY", ""),
+        zerouter_api_base=e("ZEROUTER_API_BASE", "https://api.zerouter.ai/v1"),
+        zerouter_model=zr_model,
+        zerouter_price_in=_float(e("ZEROUTER_PRICE_IN_PER_M")),
+        zerouter_price_out=_float(e("ZEROUTER_PRICE_OUT_PER_M")),
+        aws_region=e("AWS_REGION", "us-east-1"),
+        model_filter=model_filter,
+        model_writer=model_writer,
+        writer_effort=e("WRITER_EFFORT", "low"),
+        web_search=_bool(e("WEB_SEARCH"), True),
+        web_search_max_uses=int(e("WEB_SEARCH_MAX_USES", "8")),
+        digest_max_items=int(e("DIGEST_MAX_ITEMS", "40")),
+        digest_min_relevance=float(e("DIGEST_MIN_RELEVANCE", "0.5")),
+        principal_profile=e("PRINCIPAL_PROFILE", ""),
+        digest_to=e("DIGEST_TO", ""),
+        digest_from=e("DIGEST_FROM", ""),
+        smtp_host=e("SMTP_HOST", ""),
+        smtp_port=int(e("SMTP_PORT", "587")),
+        smtp_user=e("SMTP_USER", ""),
+        smtp_password=e("SMTP_PASSWORD", ""),
+        outbox_dir=Path(e("OUTBOX_DIR", str(PROJECT_ROOT / "outbox"))),
+        app_base_url=e("APP_BASE_URL", "http://127.0.0.1:8000").rstrip("/"),
+        allow_signup=_bool(e("ALLOW_SIGNUP"), True),
+        session_days=int(e("SESSION_DAYS", "7")),
+        cookie_secure=_bool(e("COOKIE_SECURE"), False),
+        mail_from=e("MAIL_FROM", ""),
+        gnews_api_key=e("GNEWS_API_KEY", ""),
+        newsapi_key=e("NEWSAPI_KEY", ""),
+        weatherapi_key=e("WEATHERAPI_KEY", ""),
+        ticketmaster_api_key=e("TICKETMASTER_API_KEY", ""),
+        serpapi_api_key=e("SERPAPI_API_KEY", ""),
+        scheduler_enabled=_bool(e("SCHEDULER_ENABLED"), True),
+    )

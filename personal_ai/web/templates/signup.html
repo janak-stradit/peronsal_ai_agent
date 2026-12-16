@@ -1,0 +1,33 @@
+{% extends "auth_base.html" %}
+{% block title %}Create account{% endblock %}
+{% block content %}
+<h1>Create your account</h1>
+<p class="sub">It takes less than a minute.</p>
+<form method="post" action="/signup" class="form">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label class="field"><span>Full name</span>
+    <input name="full_name" value="{{ form.full_name or '' }}" required maxlength="200" autocomplete="name" placeholder="Jane Doe"></label>
+  <label class="field"><span>Work email</span>
+    <input type="email" name="email" value="{{ form.email or '' }}" required autocomplete="email" placeholder="you@company.com"></label>
+  <label class="field"><span>Password</span>
+    <input type="password" name="password" required minlength="10" autocomplete="new-password">
+    <small>At least 10 characters.</small></label>
+  <label class="field"><span>Confirm password</span>
+    <input type="password" name="password2" required minlength="10" autocomplete="new-password"></label>
+  <label class="field"><span>Time zone</span>
+    <select name="timezone" id="tz">
+      {% for tz in timezones %}<option {% if tz == (form.timezone or 'UTC') %}selected{% endif %}>{{ tz }}</option>{% endfor %}
+    </select>
+    <small>Briefings are scheduled in this time zone.</small></label>
+  <button class="btn primary block">Create account</button>
+</form>
+<p class="alt">Already have an account? <a href="/login">Sign in</a></p>
+{% if not form.timezone %}
+<script>
+  (function () {
+    var tz = Intl.DateTimeFormat().resolvedOptions().timeZone, s = document.getElementById('tz');
+    for (var i = 0; i < s.options.length; i++) if (s.options[i].value === tz) s.selectedIndex = i;
+  })();
+</script>
+{% endif %}
+{% endblock %}

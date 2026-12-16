@@ -1,0 +1,14 @@
+{% extends "auth_base.html" %}
+{% block title %}Forgot password{% endblock %}
+{% block content %}
+<div class="status-icon">{{ icon("key") }}</div>
+<h1>Forgot your password?</h1>
+<p class="sub">Enter your email and we'll send you a link to reset it.</p>
+<form method="post" action="/forgot-password" class="form">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label class="field"><span>Email</span>
+    <input type="email" name="email" required autofocus placeholder="you@company.com"></label>
+  <button class="btn primary block">Send reset link</button>
+</form>
+<p class="alt"><a href="/login">← Back to sign in</a></p>
+{% endblock %}

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Weekly work upload{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Weekly work upload</h1><p>Pick the team report to upload weekly work sheets to.</p></div></div>
+{% if sections %}
+<div class="choice-grid">
+  {% for s in sections %}
+  <a class="choice" href="/team-reports/{{ s.id }}">
+    <span class="choice-icon team_report">{{ icon("users") }}</span>
+    <h2>{{ s.title }}</h2><p>{{ s.settings.team_name }} · run by {{ s.owner_name }}</p>
+    <span class="choice-cta">Upload →</span>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card"><div class="empty"><div class="empty-icon">{{ icon("calendar") }}</div><h3>No team report yet</h3>
+  <p>An admin needs to add a <b>Team weekly report</b> section first{% if user.role == 'admin' %}: <a href="/sections/new/team_report">add it now</a>{% endif %}.</p></div></div>
+{% endif %}
+{% endblock %}

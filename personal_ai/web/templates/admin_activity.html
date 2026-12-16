@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Activity log{% endblock %}
+{% block crumbs %}Administration <span>/</span> <b>Activity log</b>{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Activity log{% if subject %}: {{ subject.full_name }}{% endif %}</h1><p>Every sign-in, change and admin action. Entries can't be edited or deleted.</p></div>
+  <div class="page-actions"><a class="btn" href="/admin/activity.csv?{{ keep|urlencode }}">{{ icon("download") }}Export CSV</a></div>
+</div>
+<div class="card flush">
+  <form method="get" class="toolbar">
+    {% if filters.user_id %}<input type="hidden" name="user_id" value="{{ filters.user_id }}">{% endif %}
+    <div class="input-icon grow">{{ icon("search") }}<input name="q" value="{{ filters.q }}" placeholder="Search email or IP address" style="width:100%"></div>
+    <select name="action"><option value="">All events</option>
+      {% for a in actions %}<option value="{{ a }}" {% if filters.action == a %}selected{% endif %}>{{ a|action_label }}</option>{% endfor %}</select>
+    <select name="result"><option value="">All results</option>
+      <option value="success" {% if filters.result == 'success' %}selected{% endif %}>Success</option>
+      <option value="failure" {% if filters.result == 'failure' %}selected{% endif %}>Failed</option></select>
+    <label>From <input type="date" name="date_from" value="{{ filters.date_from }}"></label>
+    <label>To <input type="date" name="date_to" value="{{ filters.date_to }}"></label>
+    <button class="btn">Apply</button>
+    {% if keep %}<a href="/admin/activity" class="btn-link">Clear</a>{% endif %}
+  </form>
+  {% set show_user = true %}
+  {% include "_activity_table.html" %}
+  <div class="pager">
+    <span>{% if page > 1 %}<a href="/admin/activity?{{ dict(keep, page=page - 1)|urlencode }}">← Newer</a>{% endif %}</span>
+    <span>Page {{ page }}</span>
+    <span>{% if has_next %}<a href="/admin/activity?{{ dict(keep, page=page + 1)|urlencode }}">Older →</a>{% endif %}</span>
+  </div>
+</div>
+{% endblock %}

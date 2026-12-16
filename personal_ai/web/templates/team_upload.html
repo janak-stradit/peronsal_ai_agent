@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Upload weekly work - {{ section.title }}{% endblock %}
+{% block content %}
+<div class="page-head"><div>
+  <h1>{{ section.title }}</h1>
+  <p>Upload each team member's weekly work sheet. The report combines all of this week's files into one AI summary.</p>
+</div></div>
+<div class="grid grid-main">
+  <div>
+    <form method="post" action="/team-reports/{{ section.id }}" enctype="multipart/form-data" class="card">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="card-head"><div><h2>Upload a file</h2>
+        <p>Excel (.xlsx) or CSV, up to 5 MB. A second file for the same member and week replaces the first.</p></div></div>
+      <div class="card-body form">
+        <label class="field"><span>Weekly work file</span>
+          <input type="file" name="file" accept=".xlsx,.xlsm,.csv" required></label>
+        <div class="grid grid-2">
+          <label class="field"><span>Week</span>
+            <select name="week">{% for value, label in weeks %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
+          <label class="field"><span>Team member</span>
+            <input name="member_name" value="{{ member }}" maxlength="80" required list="team-members" placeholder="Asha Patil">
+            <datalist id="team-members">{% for m in known_members %}<option value="{{ m }}">{% endfor %}</datalist>
+            <small>Whose weekly work this is.</small></label>
+        </div>
+      </div>
+      <div class="card-foot"><button class="btn primary">{{ icon("plus") }}Upload</button></div>
+    </form>
+    <div class="card flush">
+      <div class="card-head"><div><h2>Uploaded files</h2><p>The most recent 30.</p></div></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Week of</th><th>Member</th><th>File</th><th>Rows</th><th>Uploaded</th><th></th></tr></thead>
+        <tbody>
+        {% for u in uploads %}
+          <tr><td class="nowrap">{{ u.week_start.strftime('%d %b %Y') }}</td><td>{{ u.member_name }}</td><td>{{ u.filename }}</td>
+            <td>{{ u.row_count }}</td><td class="nowrap">{{ u.created_at|dt }}</td>
+            <td><form method="post" action="/team-reports/{{ section.id }}/uploads/{{ u.id }}/delete" class="inline"
+                      onsubmit="return confirm('Remove this file?')"><input type="hidden" name="csrf" value="{{ csrf }}">
+              <button class="btn sm danger-outline" title="Remove">{{ icon("trash") }}</button></form></td></tr>
+        {% else %}<tr><td colspan="6" class="empty">No files yet.</td></tr>{% endfor %}
+        </tbody></table></div>
+    </div>
+  </div>
+  <div>
+    <div class="card">
+      <div class="card-head"><h2>What to put in the sheet</h2></div>
+      <div class="card-body prose">
+        <p>Any layout works: the AI reads every sheet. Clear columns give the best summary, for example:</p>
+        <ul><li>Date</li><li>Project or client</li><li>Task</li><li>Status (done, in progress, blocked)</li><li>Hours</li><li>Next steps or blockers</li></ul>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

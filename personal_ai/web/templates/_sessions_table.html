@@ -1,0 +1,19 @@
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Device</th><th>IP address</th><th>Signed in</th><th>Last active</th><th>Expires</th></tr></thead>
+  <tbody>
+  {% for s in sessions %}
+    <tr>
+      <td title="{{ s.user_agent or '' }}"><b style="font-weight:600;color:var(--text)">{{ s.user_agent|device }}</b>
+        {% if this_session and s.id == this_session %} <span class="badge ok">This device</span>{% endif %}</td>
+      <td class="nowrap">{{ s.ip or '-' }}</td>
+      <td class="nowrap">{{ s.created_at|dt }}</td>
+      <td class="nowrap">{{ s.last_seen_at|dt }}</td>
+      <td class="nowrap">{{ s.expires_at|dt }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="5" class="empty">No active sessions.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>

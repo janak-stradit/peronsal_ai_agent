@@ -1,0 +1,10 @@
+anthropic>=2.21,<3
+pg8000>=1.31
+fastapi>=0.115     # web app + API
+uvicorn
+jinja2
+python-multipart   # HTML form posts
+tzdata            # time zones on Windows
+openpyxl          # team weekly report: read uploaded Excel sheets
+reportlab         # proposal PDFs (docs/build_pdfs.py)
+# For LLM_PROVIDER=aws:  pip install "anthropic[aws]"

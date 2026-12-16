@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Account{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Account settings</h1><p>Manage your profile, password and signed-in devices.</p></div></div>
+<div class="grid grid-2">
+  <form method="post" action="/account/profile" class="card">
+    <div class="card-head"><div><h2>Profile</h2><p>Your name and time zone.</p></div></div>
+    <div class="card-body form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="field"><span>Full name</span><input name="full_name" value="{{ user.full_name }}" required maxlength="200"></label>
+      <label class="field"><span>Email</span><input value="{{ user.email }}" disabled><small>Contact an administrator to change your email.</small></label>
+      <label class="field"><span>Time zone</span>
+        <select name="timezone">{% for tz in timezones %}<option {% if tz == user.timezone %}selected{% endif %}>{{ tz }}</option>{% endfor %}</select></label>
+    </div>
+    <div class="card-foot"><button class="btn primary">Save changes</button></div>
+  </form>
+  <form method="post" action="/account/password" class="card">
+    <div class="card-head"><div><h2>Password</h2><p>Changing it signs out your other devices.</p></div></div>
+    <div class="card-body form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="field"><span>Current password</span><input type="password" name="current_password" required autocomplete="current-password"></label>
+      <label class="field"><span>New password</span><input type="password" name="password" required minlength="10" autocomplete="new-password"><small>At least 10 characters.</small></label>
+      <label class="field"><span>Confirm new password</span><input type="password" name="password2" required minlength="10" autocomplete="new-password"></label>
+    </div>
+    <div class="card-foot"><button class="btn primary">Update password</button></div>
+  </form>
+</div>
+<div class="card flush">
+  <div class="card-head">
+    <div><h2>Signed-in devices</h2><p>Devices currently signed in to your account.</p></div>
+    <form method="post" action="/account/signout-others">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn sm">{{ icon("logout") }}Sign out all other devices</button>
+    </form>
+  </div>
+  {% include "_sessions_table.html" %}
+</div>
+{% endblock %}

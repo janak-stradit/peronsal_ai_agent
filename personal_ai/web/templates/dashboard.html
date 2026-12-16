@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% from "_run_status.html" import run_badge %}
+{% from "_weather.html" import weather_cards %}
+{% from "_events.html" import event_cards %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Good to see you, {{ user.full_name.split()[0] }}</h1><p>Your briefing, section by section.</p></div>
+  <div class="page-actions"><a class="btn primary" href="/sections/new">{{ icon("plus") }}Add section</a></div>
+</div>
+{% if not user.email_verified_at %}
+<div class="alert warn">{{ icon("mail") }}
+  <div class="grow">Please confirm your email address, <b>{{ user.email }}</b>. Check your inbox for the confirmation link.</div>
+  <form method="post" action="/verify-email/resend" class="inline">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn-link">Send the link again</button>
+  </form>
+</div>
+{% endif %}
+{% if sections %}
+<div class="section-grid">
+  {% for s in sections %}
+  <article class="card section-card">
+    <div class="card-head">
+      <a class="section-title" href="/sections/{{ s.id }}">
+        <span class="choice-icon sm {{ s.use_case }}">{{ icon(UC_ICONS.get(s.use_case, "layers")) }}</span>
+        <span><b>{{ s.title }}</b><span>{{ s.description }}</span></span></a>
+      {{ run_badge(s.run_status) }}
+    </div>
+    <div class="card-body">
+      {% if s.run_status in ('succeeded', 'partial') and s.use_case == 'events' and s.run_data %}{{ event_cards(s.settings, s.run_data, s.run_summary, compact=true) }}
+      {% elif s.run_status in ('succeeded', 'partial') and s.use_case == 'weather' and s.run_data %}{{ weather_cards(s.run_data, s.run_summary, compact=true) }}
+      {% elif s.run_status in ('succeeded', 'partial') %}<div class="prose clamp">{{ s.run_summary|md }}</div>
+      {% elif s.run_status == 'running' %}<p class="muted"><span class="spinner"></span> Gathering your {{ s.use_case_name|lower }}…</p>
+      {% elif s.run_status == 'failed' %}<p class="danger-text">The last run failed: {{ s.run_error }}</p>
+      {% else %}<p class="muted">No results yet. First run: {{ s.next_run_at|dt if s.next_run_at else 'paused' }}.</p>{% endif %}
+    </div>
+    <div class="card-foot spread">
+      <span class="hint">{{ icon("calendar") }} {% if s.active %}{{ s|schedule }}{% else %}Paused{% endif %}{% if s.run_finished_at %} · updated {{ s.run_finished_at|dt }}{% endif %}</span>
+      <span class="row-actions">
+        <form method="post" action="/sections/{{ s.id }}/run" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="btn sm" {% if s.run_status == 'running' %}disabled{% endif %}>{{ icon("refresh") }}Run now</button></form>
+        {% if s.run_status in ('succeeded', 'partial') %}<form method="post" action="/sections/{{ s.id }}/send" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="dashboard">
+          <button class="btn sm" title="Email the latest result to {{ user.email }}">{{ icon("mail") }}Send now</button></form>
+        <a class="btn sm" href="/sections/{{ s.id }}/pdf" title="Download the latest result as a PDF">{{ icon("download") }}PDF</a>{% endif %}
+        {% if s.use_case == 'team_report' %}<a class="btn sm" href="/team-reports/{{ s.id }}">{{ icon("plus") }}Upload</a>{% endif %}
+        <a class="btn sm" href="/sections/{{ s.id }}">Open</a>
+      </span>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card">
+  <div class="empty">
+    <div class="empty-icon">{{ icon("news") }}</div>
+    <h3>Build your briefing</h3>
+    <p style="margin-bottom:16px">Add a news or weather section. It runs on your schedule and the result appears here.</p>
+    <a class="btn primary" href="/sections/new">{{ icon("plus") }}Add your first section</a>
+  </div>
+</div>
+{% endif %}
+<div class="card flush">
+  <div class="card-head"><div><h2>Recent account activity</h2><p>Sign-ins and changes on your account. Don't recognise something? <a href="/account">Change your password</a>.</p></div></div>
+  {% include "_activity_table.html" %}
+</div>
+{% endblock %}

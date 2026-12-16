@@ -1,0 +1,363 @@
+"""HTML pages for sections (signed-in users) and the admin runs page."""
+from __future__ import annotations
+
+import logging
+import threading
+from datetime import date
+from types import SimpleNamespace
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse, Response
+from markupsafe import Markup
+
+from ..delivery import markdown_fragment
+from ..sections import service as sec
+from ..sections import team_report as team
+from ..sections.runner import run_section
+from ..sections.usecases import COUNTRIES, DAY_NAMES, LANGUAGES, USE_CASES
+from . import accounts as acc
+from . import weather_ui
+from .runtime import client, tx
+from .services import ServiceError
+
+log = logging.getLogger("personal_ai.web")
+SETTINGS_FIELDS = ("topics", "language", "country", "max_items", "location_query", "units",
+                   "team_name", "members", "week", "focus", "group_by", "products", "source",
+                   "radius", "days_ahead", "categories", "keyword")
+UC_ICONS = {"news": "news", "weather": "cloud", "team_report": "users", "team_digest": "users", "events": "calendar"}
+
+
+def schedule_text(section: dict) -> str:
+    days = sorted(section.get("schedule_days") or [])
+    at = section["schedule_time"].strftime("%H:%M") if section.get("schedule_time") else ""
+    if days == list(range(7)):
+        when = "Every day"
+    elif days == [0, 1, 2, 3, 4]:
+        when = "Weekdays"
+    elif days == [5, 6]:
+        when = "Weekends"
+    else:
+        when = ", ".join(DAY_NAMES[d] for d in days)
+    return f"{when} at {at}"
+
+
+def launch_run(app: FastAPI, run_id) -> None:
+    """Run in the background (or inline in tests), with its own database connection."""
+    def work():
+        conn = app.state.connect()
+        try:
+            run_section(conn, app.state.deps, run_id)
+        except Exception:
+            log.exception("run %s crashed", run_id)
+        finally:
+            conn.close()
+
+    if app.state.run_inline:
+        work()
+    else:
+        threading.Thread(target=work, name=f"run-{run_id}", daemon=True).start()
+
+
+def section_form(use_case: str, form: dict, days: list[str]) -> dict:
+    return {"use_case": use_case, "title": form.get("title", ""),
+            "settings": {k: form.get(k) for k in SETTINGS_FIELDS if k in form},
+            "schedule_time": form.get("schedule_time", ""), "schedule_days": days,
+            "channel": form.get("channel", "app"), "active": form.get("active") == "on"}
+
+
+def form_values(section: dict | None, use_case: str, posted: dict | None = None, days=None) -> dict:
+    """Values to show in the form: what was posted, else the section, else defaults."""
+    if posted is not None:
+        v = dict(posted)
+        v["days"] = [int(d) for d in (days or []) if str(d).isdigit()]
+        v["active"] = posted.get("active") == "on"
+        return v
+    if section:
+        s = section["settings"]
+        return {"title": section["title"], "topics": ", ".join(s.get("topics", [])), "language": s.get("language", "en"),
+                "country": s.get("country", ""), "max_items": max(6, min(int(s.get("max_items", 7)), 10)),
+                "location_query": "\n".join(c["query"] for c in USE_CASES["weather"].cities(s)) if section["use_case"] == "weather"
+                else s.get("location_query", ""), "units": s.get("units", "metric"),
+                "team_name": s.get("team_name", ""), "members": ", ".join(s.get("members", [])),
+                "week": s.get("week", "current"), "focus": s.get("focus", ""),
+                "group_by": s.get("group_by", "product"), "products": ", ".join(s.get("products", [])),
+                "source": s.get("source", ""), "radius": s.get("radius", 10), "days_ahead": s.get("days", 7),
+                "categories": s.get("categories", []), "keyword": s.get("keyword", ""),
+                "schedule_time": section["schedule_time"].strftime("%H:%M"), "days": list(section["schedule_days"]),
+                "channel": section["channel"], "active": section["active"]}
+    d = USE_CASES[use_case].defaults()
+    if use_case == "events":  # Friday morning: the weekend and the week ahead
+        return {"title": "", "location_query": "", "radius": 10, "days_ahead": 7, "categories": [], "keyword": "",
+                "max_items": 10, "schedule_time": "09:00", "days": [4], "channel": "app", "active": True}
+    if use_case == "team_digest":  # weekly: Monday morning, by email
+        return {"title": "", "source": "", "schedule_time": "10:00", "days": [0], "channel": "email", "active": True}
+    if use_case == "team_report":  # weekly: Friday evening, by email
+        return {"title": "", "team_name": d["team_name"], "members": "", "week": "current", "focus": "",
+                "group_by": "product", "products": "",
+                "schedule_time": "18:00", "days": [4], "channel": "email", "active": True}
+    return {"title": "", "topics": "", "language": d.get("language", "en"), "country": d.get("country", ""),
+            "max_items": d.get("max_items", 7), "location_query": "", "units": d.get("units", "metric"),
+            "schedule_time": "07:00", "days": list(range(7)), "channel": "app", "active": True}
+
+
+def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
+    """h: render, read_form, require_user, require_admin, redirect, ctx_client."""
+    templates.env.filters["md"] = lambda text: Markup(markdown_fragment(text or ""))
+    templates.env.filters["schedule"] = schedule_text
+    weather_ui.register(templates.env)
+    def team_sources():
+        conn = app.state.connect()
+        try:
+            return [{"id": str(s["id"]), "title": s["title"], "owner": s["owner_name"]} for s in team.team_sections(conn)]
+        finally:
+            conn.close()
+
+    from ..sections.usecases import EVENT_CATEGORIES, event_price, event_when
+    templates.env.globals.update(EVENT_CATEGORIES=EVENT_CATEGORIES, ev_price=event_price, ev_when=event_when,
+                                 team_sources=team_sources, UC_ICONS=UC_ICONS, USE_CASES=USE_CASES, LANGUAGES=LANGUAGES, COUNTRIES=COUNTRIES, DAY_NAMES=DAY_NAMES)
+
+    def form_page(request, user, use_case, values, section=None, status=200, error=None):
+        return h.render(request, "section_form.html", status, user=user, uc=USE_CASES[use_case], v=values,
+                        section=section, error=error)
+
+    @app.get("/sections/new", response_class=HTMLResponse, include_in_schema=False)
+    def choose_use_case(request: Request):
+        with tx(request) as conn:
+            _, user = h.require_user(request, conn)
+        admin = user["role"] == "admin"
+        choices = [uc for uc in USE_CASES.values()
+                   if not (getattr(uc, "admin_only", False) and not admin) and not (getattr(uc, "users_only", False) and admin)]
+        return h.render(request, "section_choose.html", user=user, choices=choices)
+
+    @app.get("/sections/new/{use_case}", response_class=HTMLResponse, include_in_schema=False)
+    def new_section_page(request: Request, use_case: str):
+        if use_case not in USE_CASES:
+            raise HTTPException(404, "Unknown use case.")
+        with tx(request) as conn:
+            _, user = h.require_user(request, conn)
+        uc = USE_CASES[use_case]
+        if (getattr(uc, "admin_only", False) and user["role"] != "admin") or \
+                (getattr(uc, "users_only", False) and user["role"] == "admin"):
+            raise HTTPException(404, "Unknown use case.")
+        return form_page(request, user, use_case, form_values(None, use_case))
+
+    @app.post("/sections/new/{use_case}", include_in_schema=False)
+    async def create_section(request: Request, use_case: str):
+        if use_case not in USE_CASES:
+            raise HTTPException(404, "Unknown use case.")
+        form = await h.read_form(request)
+        days = (await request.form()).getlist("days")
+        form["categories"] = (await request.form()).getlist("categories")
+        run_now = "run_now" in form
+        with tx(request) as conn:
+            _, user = h.require_user(request, conn)
+            try:
+                section = sec.create_section(conn, app.state.deps, user, section_form(use_case, form, days),
+                                             client=client(request))
+            except ServiceError as e:
+                return form_page(request, user, use_case, form_values(None, use_case, form, days), status=e.status,
+                                 error=e.message)
+            run = sec.start_run(conn, user, section["id"], "manual", client=client(request)) if run_now else None
+        if run:
+            launch_run(app, run["run_id"])
+        return h.redirect(f"/sections/{section['id']}?msg=" + ("section_running" if run else "section_created"))
+
+    @app.get("/sections/{section_id}", response_class=HTMLResponse, include_in_schema=False)
+    def section_page(request: Request, section_id: str, run: str = ""):
+        with tx(request) as conn:
+            _, user = h.require_user(request, conn)
+            section = sec.get_section(conn, user["id"], section_id)
+            runs = sec.list_runs(conn, section["id"], limit=20)
+            shown = sec.get_run(conn, user["id"], run) if run else (runs[0] if runs else None)
+            if shown and section["use_case"] in ("weather", "events") and shown["status"] in ("succeeded", "partial"):
+                shown = sec.get_run(conn, user["id"], shown["id"])  # with its data, for the weather cards
+            uploads = week = None
+            if section["use_case"] == "team_report":
+                week = team.current_week(user["timezone"], previous=section["settings"].get("week") == "previous")
+                uploads = team.list_uploads(conn, section["id"], week=week)
+        return h.render(request, "section_detail.html", user=user, section=section, runs=runs, shown=shown,
+                        uploads=uploads, week_label=team.week_label(week) if week else "",
+                        uc=USE_CASES[section["use_case"]],
+                        running=any(r["status"] == "running" for r in runs[:1]))
+
+    @app.get("/sections/{section_id}/edit", response_class=HTMLResponse, include_in_schema=False)
+    def edit_section_page(request: Request, section_id: str):
+        with tx(request) as conn:
+            _, user = h.require_user(request, conn)
+            section = sec.get_section(conn, user["id"], section_id)
+        return form_page(request, user, section["use_case"], form_values(section, section["use_case"]), section)
+
+    @app.post("/sections/{section_id}/edit", include_in_schema=False)
+    async def edit_section(request: Request, section_id: str):
+        form = await h.read_form(request)
+        days = (await request.form()).getlist("days")
+        form["categories"] = (await request.form()).getlist("categories")
+        with tx(request) as conn:
+            _, user = h.require_user(request, conn)
+            section = sec.get_section(conn, user["id"], section_id)
+            try:
+                sec.update_section(conn, app.state.deps, user, section["id"],
+                                   section_form(section["use_case"], form, days), client=client(request))
+            except ServiceError as e:
+                return form_page(request, user, section["use_case"],
+                                 form_values(section, section["use_case"], form, days), section, e.status, e.message)
+        return h.redirect(f"/sections/{section['id']}?msg=section_saved")
+
+    @app.get("/sections/{section_id}/pdf", include_in_schema=False)
+    def section_pdf(request: Request, section_id: str, run: str = ""):
+        """The shown result (or the latest finished one) as a PDF download."""
+        from zoneinfo import ZoneInfo
+        from ..db import query_one
+        from ..pdf_export import pdf_filename, section_pdf as make_pdf
+        with tx(request) as conn:
+            _, user = h.require_user(request, conn)
+            section = sec.get_section(conn, user["id"], section_id)
+            if run:
+                shown = sec.get_run(conn, user["id"], run)
+                if str(shown["section_id"]) != str(section["id"]):
+                    raise HTTPException(404, "Run not found.")
+            else:
+                shown = query_one(conn, """SELECT id, status, summary_md, started_at, finished_at FROM core.section_runs
+                                           WHERE section_id = %s AND status IN ('succeeded', 'partial')
+                                           AND summary_md IS NOT NULL ORDER BY started_at DESC LIMIT 1""",
+                                  (section["id"],))
+            if not shown or shown["status"] not in ("succeeded", "partial") or not shown["summary_md"]:
+                raise HTTPException(404, "There is no finished result to download yet.")
+        when = (shown["finished_at"] or shown["started_at"]).astimezone(ZoneInfo(user["timezone"] or "UTC"))
+        pdf = make_pdf(section["title"], shown["summary_md"], when=when, subtitle=USE_CASES[section["use_case"]].name)
+        return Response(pdf, media_type="application/pdf", headers={
+            "Content-Disposition": f'attachment; filename="{pdf_filename(section["title"], when)}"'})
+
+    @app.post("/sections/{section_id}/run", include_in_schema=False)
+    async def run_now(request: Request, section_id: str):
+        await h.read_form(request)
+        with tx(request) as conn:
+            _, user = h.require_user(request, conn)
+            run = sec.start_run(conn, user, section_id, "manual", client=client(request))
+        launch_run(app, run["run_id"])
+        return h.redirect(f"/sections/{run['section']['id']}?msg=section_running")
+
+    @app.post("/sections/{section_id}/send", include_in_schema=False)
+    async def send_now(request: Request, section_id: str):
+        form = await h.read_form(request)
+        back = "/dashboard" if form.get("back") == "dashboard" else f"/sections/{section_id}"
+        with tx(request) as conn:
+            _, user = h.require_user(request, conn)
+            sec.get_section(conn, user["id"], section_id)
+            try:
+                how = sec.send_latest(conn, app.state.deps, user, section_id, client=client(request))
+            except ServiceError as e:
+                if e.status == 404:
+                    raise
+                return h.redirect(f"{back}?msg=" + {400: "send_nothing", 403: "send_unconfirmed",
+                                                     429: "send_limit"}.get(e.status, "send_failed"))
+        return h.redirect(f"{back}?msg=" + ("section_sent" if how == "email" else "section_sent_outbox"))
+
+    @app.post("/sections/{section_id}/toggle", include_in_schema=False)
+    async def toggle(request: Request, section_id: str):
+        await h.read_form(request)
+        with tx(request) as conn:
+            _, user = h.require_user(request, conn)
+            section = sec.get_section(conn, user["id"], section_id)
+            sec.update_section(conn, app.state.deps, user, section["id"], {"active": not section["active"]},
+                               client=client(request))
+        return h.redirect(f"/sections/{section['id']}?msg={'section_paused' if section['active'] else 'section_resumed'}")
+
+    @app.post("/sections/{section_id}/delete", include_in_schema=False)
+    async def delete(request: Request, section_id: str):
+        await h.read_form(request)
+        with tx(request) as conn:
+            _, user = h.require_user(request, conn)
+            sec.delete_section(conn, user, section_id, client=client(request))
+        return h.redirect("/dashboard?msg=section_deleted")
+
+    # ------------------------------------------------------------------ team weekly report uploads
+
+    def upload_page(request, conn, user, section, status=200, error=None, member=""):
+        this_week = team.current_week(section["owner_timezone"])
+        files = team.list_uploads(conn, section["id"])[:30]
+        known = sorted({*section["settings"].get("members", []), *(u["member_name"] for u in files)}, key=str.lower)
+        return h.render(request, "team_upload.html", status, user=user, section=section, uploads=files,
+                        known_members=known, error=error, member=member, weeks=[
+                            (this_week.isoformat(), "This week, " + team.week_label(this_week)),
+                            ((this_week - team.timedelta(days=7)).isoformat(),
+                             "Last week, " + team.week_label(this_week - team.timedelta(days=7)))])
+
+    @app.get("/team-reports", response_class=HTMLResponse, include_in_schema=False)
+    def team_reports(request: Request):
+        with tx(request) as conn:
+            _, user = h.require_admin(request, conn)  # admins upload for the team
+            sections = team.team_sections(conn)
+            if len(sections) == 1:
+                return h.redirect(f"/team-reports/{sections[0]['id']}")
+        return h.render(request, "team_reports.html", user=user, sections=sections)
+
+    @app.get("/team-reports/{section_id}", response_class=HTMLResponse, include_in_schema=False)
+    def team_upload_page(request: Request, section_id: str):
+        with tx(request) as conn:
+            _, user = h.require_admin(request, conn)  # admins upload for the team
+            section = team.get_team_section(conn, section_id)
+            if section is None:
+                raise HTTPException(404, "Team report not found.")
+            return upload_page(request, conn, user, section)
+
+    @app.post("/team-reports/{section_id}", include_in_schema=False)
+    async def team_upload(request: Request, section_id: str):
+        form = await h.read_form(request)
+        file = form.get("file")
+        with tx(request) as conn:
+            _, user = h.require_admin(request, conn)  # admins upload for the team
+            section = team.get_team_section(conn, section_id)
+            if section is None:
+                raise HTTPException(404, "Team report not found.")
+            member = (form.get("member_name") or "").strip()[:80]
+            this_week = team.current_week(section["owner_timezone"])
+            try:
+                week = date.fromisoformat(form.get("week") or this_week.isoformat())
+                if week not in (this_week, this_week - team.timedelta(days=7)):
+                    raise ValueError
+            except ValueError:
+                return upload_page(request, conn, user, section, 400, "Pick this week or last week.", member)
+            if not member:
+                return upload_page(request, conn, user, section, 400, "Enter the team member this file belongs to.")
+            if file is None or not getattr(file, "filename", ""):
+                return upload_page(request, conn, user, section, 400, "Choose a file to upload.", member)
+            content = await file.read(team.MAX_FILE_BYTES + 1)
+            try:
+                sheets = team.read_sheets(file.filename, content)
+            except team.UploadError as e:
+                return upload_page(request, conn, user, section, 400, str(e), member)
+            saved = team.save_upload(conn, section["id"], user_id=user["id"], member_name=member, week=week,
+                                     filename=file.filename, sheets=sheets)
+            acc.log_activity(conn, "team_upload", user=user, client=client(request), target_type="section",
+                             target_id=section["id"], details={"member": member, "week": week.isoformat(),
+                                                               "file": file.filename[:200], "replaced": saved["replaced"]})
+        return h.redirect(f"/team-reports/{section['id']}?msg=" + ("upload_replaced" if saved["replaced"] else "upload_saved"))
+
+    @app.post("/team-reports/{section_id}/uploads/{upload_id}/delete", include_in_schema=False)
+    async def team_upload_delete(request: Request, section_id: str, upload_id: str):
+        await h.read_form(request)
+        with tx(request) as conn:
+            _, user = h.require_admin(request, conn)  # admins upload for the team
+            section = team.get_team_section(conn, section_id)
+            if section is None:
+                raise HTTPException(404, "Team report not found.")
+            try:
+                ok = team.delete_upload(conn, section["id"], upload_id)
+            except Exception:
+                ok = False
+            if not ok:
+                raise HTTPException(404, "File not found.")
+            acc.log_activity(conn, "team_upload_deleted", user=user, client=client(request), target_type="section",
+                             target_id=section["id"], details={"upload_id": upload_id})
+        return h.redirect(f"/team-reports/{section['id']}?msg=upload_deleted")
+
+    @app.get("/admin/runs", response_class=HTMLResponse, include_in_schema=False)
+    def admin_runs(request: Request, status: str = "", page: int = 1):
+        page = max(page, 1)
+        with tx(request) as conn:
+            _, admin = h.require_admin(request, conn)
+            rows = sec.list_all_runs(conn, status=status or None, limit=51, offset=(page - 1) * 50)
+            usage = sec.provider_usage(conn, days=7)
+        return h.render(request, "admin_runs.html", user=admin, rows=rows[:50], has_next=len(rows) > 50, page=page,
+                        run_status=status, usage=usage)

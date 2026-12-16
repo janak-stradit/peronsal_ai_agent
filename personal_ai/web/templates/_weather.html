@@ -1,0 +1,61 @@
+{# Weather cards: big current conditions, details, a 24-hour temperature curve and the daily forecast. #}
+{% macro weather_cards(data, summary_md="", compact=false) %}
+{% set cities = data.cities if data and data.cities else ([data] if data and data.current else []) %}
+{% set tip = wx_advice(summary_md) %}
+{% if tip and not compact %}<div class="wx-tip">✨ {{ tip }}</div>{% endif %}
+<div class="wx-grid {{ 'compact' if compact }} {{ 'single' if cities|length == 1 }}">
+  {% for c in cities %}{% set u = c.units %}{% set cur = c.current %}{% set today = (c.daily or [{}])[0] %}
+  <section class="wx-card">
+    <div class="wx-head">
+      <div class="wx-now">
+        <span class="wx-icon" aria-hidden="true">{{ wx_icon(cur.condition) }}</span>
+        <span class="wx-temp">{{ wx_num(cur.temp) }}<small>{{ u.temp }}</small></span>
+      </div>
+      <div class="wx-place">
+        <b>{{ c.short or c.name or 'Weather' }}</b>
+        <span>{{ cur.condition }}</span>
+        {% if today.temp_max is not none %}<span class="wx-hilo">H {{ wx_num(today.temp_max) }}° · L {{ wx_num(today.temp_min) }}°</span>{% endif %}
+      </div>
+    </div>
+    {% if not compact %}
+    <dl class="wx-details">
+      <div><dt>Feels like</dt><dd>{{ wx_num(cur.feels_like) }}{{ u.temp }}</dd></div>
+      <div><dt>Humidity</dt><dd>{{ wx_num(cur.humidity) }}%</dd></div>
+      <div><dt>Wind</dt><dd>{{ wx_num(cur.wind) }} {{ u.wind }}</dd></div>
+      <div><dt>Rain chance</dt><dd>{{ wx_num(today.precip_chance) }}%</dd></div>
+      {% if today.uv_max is not none %}<div><dt>UV index</dt><dd>{{ wx_num(today.uv_max) }}</dd></div>{% endif %}
+      {% if today.sunrise %}<div><dt>Sunrise · sunset</dt><dd>{{ today.sunrise }} · {{ today.sunset }}</dd></div>{% endif %}
+    </dl>
+    {% for a in c.alerts or [] %}<div class="wx-alert">⚠️ {{ a }}</div>{% endfor %}
+    {% set sp = wx_spark(c.hourly) %}
+    {% if sp %}
+    <div class="wx-hourly">
+      <svg viewBox="0 0 {{ sp.width }} {{ sp.height + 22 }}" preserveAspectRatio="none" role="img" aria-label="Temperature over the next 24 hours">
+        <defs><linearGradient id="wxfill{{ loop.index }}" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#fbbc04" stop-opacity=".35"/><stop offset="1" stop-color="#fbbc04" stop-opacity="0"/></linearGradient></defs>
+        <polygon points="{{ sp.area }}" fill="url(#wxfill{{ loop.index }})"/>
+        <polyline points="{{ sp.line }}" fill="none" stroke="#f59e0b" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+        {% for l in sp.labels %}
+        <text x="{{ l.x }}" y="{{ l.y }}" text-anchor="middle" class="wx-t">{{ l.temp }}°</text>
+        <text x="{{ l.x }}" y="{{ sp.height + 16 }}" text-anchor="middle" class="wx-h">{{ l.hour }}</text>
+        {% endfor %}
+      </svg>
+    </div>
+    {% endif %}
+    {% endif %}
+    {% if c.daily %}
+    <div class="wx-days">
+      {% for d in c.daily[:(4 if compact else 7)] %}
+      <div class="wx-day {{ 'today' if loop.first }}">
+        <span class="wx-dn">{{ wx_day(d.date, loop.index0) }}</span>
+        <span class="wx-di" title="{{ d.condition }}">{{ wx_icon(d.condition) }}</span>
+        <span class="wx-dt"><b>{{ wx_num(d.temp_max) }}°</b> {{ wx_num(d.temp_min) }}°</span>
+        {% if not compact and d.precip_chance %}<span class="wx-dr">💧{{ wx_num(d.precip_chance) }}%</span>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </section>
+  {% endfor %}
+</div>
+{% endmacro %}

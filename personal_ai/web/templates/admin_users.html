@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Users{% endblock %}
+{% block crumbs %}Administration <span>/</span> <b>Users</b>{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Users</h1><p>Everyone with an account, their status and recent activity.</p></div>
+  <div class="page-actions"><a class="btn primary" href="/admin/users/new">{{ icon("plus") }}Add user</a></div>
+</div>
+<div class="kpis">
+  <div class="kpi"><span class="label">{{ icon("users") }}Total users</span><span class="value">{{ stats.total }}</span></div>
+  <div class="kpi"><span class="label">{{ icon("check-circle") }}Active</span><span class="value">{{ stats.active }}</span></div>
+  <div class="kpi"><span class="label">{{ icon("ban") }}Disabled</span><span class="value">{{ stats.disabled }}</span></div>
+  <div class="kpi"><span class="label">{{ icon("shield") }}Admins</span><span class="value">{{ stats.admins }}</span></div>
+  <div class="kpi"><span class="label">{{ icon("clock") }}Signed in, 7 days</span><span class="value">{{ stats.active_7d }}</span></div>
+  <a class="kpi {{ 'alert' if stats.failed_logins_24h }}" href="/admin/activity?action=login_failed"><span class="label">{{ icon("alert") }}Failed sign-ins, 24 h</span><span class="value">{{ stats.failed_logins_24h }}</span></a>
+</div>
+<div class="card flush">
+  <form method="get" class="toolbar">
+    <div class="input-icon grow">{{ icon("search") }}<input name="q" value="{{ filters.q }}" placeholder="Search by name or email" style="width:100%"></div>
+    <select name="role"><option value="">All roles</option>
+      {% for r in ['user', 'admin'] %}<option value="{{ r }}" {% if filters.role == r %}selected{% endif %}>{{ r|capitalize }}</option>{% endfor %}</select>
+    <select name="status"><option value="">All statuses</option>
+      {% for s in ['active', 'disabled'] %}<option value="{{ s }}" {% if filters.status == s %}selected{% endif %}>{{ s|capitalize }}</option>{% endfor %}</select>
+    <button class="btn">Apply</button>
+    {% if filters.q or filters.role or filters.status %}<a href="/admin/users" class="btn-link">Clear</a>{% endif %}
+  </form>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>User</th><th>Role</th><th>Status</th><th>Email</th><th>Last sign-in</th><th>Sessions</th><th>Events (7 d)</th><th>Joined</th></tr></thead>
+    <tbody>
+    {% for u in users %}
+      <tr>
+        <td><a class="person" href="/admin/users/{{ u.id }}"><span class="avatar">{{ u.full_name|initials }}</span><span><b>{{ u.full_name }}</b><span>{{ u.email }}</span></span></a></td>
+        <td>{% if u.role == 'admin' %}<span class="badge brand">Admin</span>{% else %}<span class="badge">User</span>{% endif %}</td>
+        <td>{% if u.status == 'active' %}<span class="badge dot ok">Active</span>{% else %}<span class="badge dot bad">Disabled</span>{% endif %}
+            {% if not u.has_password %}<span class="badge warn">Invited</span>{% endif %}</td>
+        <td>{% if u.email_verified_at %}<span class="badge ok">Confirmed</span>{% else %}<span class="badge">Unconfirmed</span>{% endif %}</td>
+        <td class="nowrap">{{ u.last_login_at|dt if u.last_login_at else 'Never' }}</td>
+        <td>{{ u.active_sessions }}</td>
+        <td><a href="/admin/activity?user_id={{ u.id }}">{{ u.events_7d }}</a></td>
+        <td class="nowrap">{{ u.created_at|dt }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="8" class="empty">No users match these filters.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endblock %}

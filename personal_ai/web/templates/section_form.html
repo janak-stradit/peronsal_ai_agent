@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ 'Edit ' ~ section.title if section else 'New ' ~ uc.name|lower ~ ' section' }}{% endblock %}
+{% block content %}
+<a class="back" href="{{ '/sections/' ~ section.id if section else '/sections/new' }}">{{ icon("arrow-left") }}Back</a>
+<div class="page-head"><div>
+  <h1>{{ 'Edit section' if section else 'New ' ~ uc.name|lower ~ ' section' }}</h1>
+  <p>{{ uc.description }}</p>
+</div></div>
+<form method="post" action="{{ '/sections/' ~ section.id ~ '/edit' if section else '/sections/new/' ~ uc.key }}" class="form-layout">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="card">
+    <div class="card-head"><div><h2>What to include</h2><p>{{ {'news': 'Topics and filters for your news.', 'team_report': 'Your team and what the report should cover.', 'team_digest': 'The report your admin prepares from the team\'s weekly files.', 'events': 'Where to look, how far and what kind of events.'}.get(uc.key, 'The place and the units to use.') }}</p></div></div>
+    <div class="card-body form">
+      {% if uc.key == 'news' %}
+      <label class="field"><span>Topics</span>
+        <input name="topics" value="{{ v.topics }}" required placeholder="artificial intelligence, startups, Indian economy">
+        <small>Separate topics with commas, up to 10. Each topic gets its own heading, a short summary and its top stories.</small></label>
+      <div class="grid grid-3">
+        <label class="field"><span>Language</span>
+          <select name="language">{% for code, name in LANGUAGES.items() %}<option value="{{ code }}" {% if v.language == code %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+        <label class="field"><span>Country</span>
+          <select name="country">{% for code, name in COUNTRIES.items() %}<option value="{{ code }}" {% if v.country == code %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+        <label class="field"><span>Stories per topic</span>
+          <input type="number" name="max_items" min="6" max="10" value="{{ [[v.get('max_items', 7)|int, 10]|min, 6]|max }}"></label>
+      </div>
+      {% elif uc.key == 'events' %}
+      <label class="field"><span>Near</span>
+        <input name="location_query" value="{{ v.location_query }}" required placeholder="Pune, India">
+        <small>{% if section and section.settings.location %}Currently: {{ section.settings.location.name }}{% else %}A city, area or address. Add the country if the name is common.{% endif %}</small></label>
+      <div class="grid grid-3">
+        <label class="field"><span>Within (miles)</span><input type="number" name="radius" min="1" max="100" value="{{ v.get('radius', 10) }}"></label>
+        <label class="field"><span>Days ahead</span><input type="number" name="days_ahead" min="1" max="30" value="{{ v.get('days_ahead', 7) }}"></label>
+        <label class="field"><span>Events to show</span><input type="number" name="max_items" min="3" max="25" value="{{ v.get('max_items', 10) }}"></label>
+      </div>
+      <div class="field"><span>Categories <small>(none ticked = all)</small></span>
+        <div class="day-picker">
+          {% for c in EVENT_CATEGORIES %}<label><input type="checkbox" name="categories" value="{{ c }}" {% if c in (v.get('categories') or []) %}checked{% endif %}><span>{{ c }}</span></label>{% endfor %}
+        </div></div>
+      <label class="field"><span>Keyword <small>(optional)</small></span>
+        <input name="keyword" value="{{ v.get('keyword', '') }}" maxlength="80" placeholder="jazz, comedy, cricket"></label>
+      {% elif uc.key == 'team_digest' %}
+      {% set sources = team_sources() %}
+      {% if sources %}
+      <label class="field"><span>Team report</span>
+        <select name="source" required>{% for s in sources %}<option value="{{ s.id }}" {% if v.get('source') == s.id %}selected{% endif %}>{{ s.title }} (by {{ s.owner }})</option>{% endfor %}</select>
+        <small>You get its latest version on your dashboard, and by email if you choose, on the schedule below. Your admin uploads the files.</small></label>
+      {% else %}
+      <p class="muted">No team report exists yet. Ask your admin to set one up first.</p>
+      {% endif %}
+      {% elif uc.key == 'team_report' %}
+      <label class="field"><span>Team name</span>
+        <input name="team_name" value="{{ v.team_name }}" maxlength="80" placeholder="Stradit team"></label>
+      <label class="field"><span>Team members <small>(optional)</small></span>
+        <textarea name="members" rows="3" placeholder="Asha Patil, Ravi Kumar, Neha Shah">{{ v.members }}</textarea>
+        <small>Names as they sign in, separated by commas. The report lists who has not sent a file yet.
+          Team members upload their file at <b>Weekly work upload</b> in the menu.</small></label>
+      <div class="field"><span>Report covers</span>
+        <div class="segmented">
+          <label><input type="radio" name="week" value="current" {% if v.week != 'previous' %}checked{% endif %}><span>This week (run on Friday)</span></label>
+          <label><input type="radio" name="week" value="previous" {% if v.week == 'previous' %}checked{% endif %}><span>Last week (run on Monday)</span></label>
+        </div></div>
+      <div class="field"><span>Organise the report</span>
+        <div class="segmented">
+          <label><input type="radio" name="group_by" value="product" {% if v.get('group_by', 'product') != 'member' %}checked{% endif %}><span>By product</span></label>
+          <label><input type="radio" name="group_by" value="member" {% if v.get('group_by') == 'member' %}checked{% endif %}><span>By team member</span></label>
+        </div>
+        <small>By product combines everyone's work per product: an overview, then a short written summary for each product.</small></div>
+      <label class="field"><span>Products <small>(optional)</small></span>
+        <input name="products" value="{{ v.get('products', '') }}" maxlength="1500" placeholder="Stradit CRM, Wealth app, Website">
+        <small>Names to group the work under, separated by commas. Empty: the AI takes them from the sheets.</small></label>
+      <label class="field"><span>Focus for the AI <small>(optional)</small></span>
+        <input name="focus" value="{{ v.focus }}" maxlength="500" placeholder="client deadlines, hours spent, blockers">
+        <small>Anything the summary should pay special attention to.</small></label>
+      {% else %}
+      <label class="field"><span>Cities</span>
+        <textarea name="location_query" rows="4" required placeholder="Pune, India&#10;Mumbai&#10;London">{{ v.location_query }}</textarea>
+        <small>One city per line, up to 6. Add the country if the name is common. Each city gets its own weather card.</small></label>
+      <div class="field"><span>Units</span>
+        <div class="segmented">
+          <label><input type="radio" name="units" value="metric" {% if v.units != 'imperial' %}checked{% endif %}><span>Metric (°C, km/h)</span></label>
+          <label><input type="radio" name="units" value="imperial" {% if v.units == 'imperial' %}checked{% endif %}><span>Imperial (°F, mph)</span></label>
+        </div></div>
+      {% endif %}
+      <label class="field"><span>Section name <small>(optional)</small></span>
+        <input name="title" value="{{ v.title }}" maxlength="120" placeholder="{{ {'news': 'AI and startups', 'team_report': 'Stradit weekly report', 'team_digest': 'Stradit weekly product update', 'events': 'Events near Pune'}.get(uc.key, 'Weather in Pune') }}"></label>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-head"><div><h2>When and where to deliver</h2><p>Times are in your time zone, {{ user.timezone }}.</p></div></div>
+    <div class="card-body form">
+      <div class="grid grid-2">
+        <label class="field"><span>Time</span><input type="time" name="schedule_time" value="{{ v.schedule_time }}" required></label>
+        <div class="field"><span>Deliver to</span>
+          <div class="segmented">
+            <label><input type="radio" name="channel" value="app" {% if v.channel != 'email' %}checked{% endif %}><span>Dashboard</span></label>
+            <label><input type="radio" name="channel" value="email" {% if v.channel == 'email' %}checked{% endif %}><span>Dashboard + email</span></label>
+          </div></div>
+      </div>
+      <div class="field"><span>Days</span>
+        <div class="day-picker">
+          {% for name in DAY_NAMES %}<label><input type="checkbox" name="days" value="{{ loop.index0 }}" {% if loop.index0 in v.days %}checked{% endif %}><span>{{ name }}</span></label>{% endfor %}
+        </div></div>
+      <label class="check"><input type="checkbox" name="active" {% if v.active %}checked{% endif %}> Active: run on this schedule</label>
+    </div>
+    <div class="card-foot">
+      <a class="btn" href="{{ '/sections/' ~ section.id if section else '/dashboard' }}">Cancel</a>
+      {% if section %}<button class="btn primary">Save changes</button>
+      {% else %}<button class="btn" name="save" value="1">Save</button><button class="btn primary" name="run_now" value="1">{{ icon("play") }}Save and run now</button>{% endif %}
+    </div>
+  </div>
+</form>
+{% endblock %}

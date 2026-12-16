@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ target.full_name }}{% endblock %}
+{% block crumbs %}Administration <span>/</span> <a href="/admin/users">Users</a> <span>/</span> <b>{{ target.full_name }}</b>{% endblock %}
+{% block content %}
+<a class="back" href="/admin/users">{{ icon("arrow-left") }}Back to users</a>
+<div class="page-head">
+  <div class="profile-head">
+    <span class="avatar lg">{{ target.full_name|initials }}</span>
+    <div><h1>{{ target.full_name }}</h1>
+      <div class="meta">
+        <span class="muted">{{ target.email }}</span>
+        {% if target.role == 'admin' %}<span class="badge brand">Admin</span>{% else %}<span class="badge">User</span>{% endif %}
+        {% if target.status == 'active' %}<span class="badge dot ok">Active</span>{% else %}<span class="badge dot bad">Disabled</span>{% endif %}
+        {% if not target.has_password %}<span class="badge warn">Invited</span>{% endif %}
+        {% if not target.email_verified_at %}<span class="badge">Email not confirmed</span>{% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="page-actions"><a class="btn" href="/admin/activity?user_id={{ target.id }}">{{ icon("activity") }}View full activity</a></div>
+</div>
+<div class="grid grid-main">
+  <div>
+    <div class="card">
+      <div class="card-head"><h2>Profile</h2></div>
+      <dl class="dl">
+        <dt>Email</dt><dd>{{ target.email }}</dd>
+        <dt>Role</dt><dd>{{ target.role|capitalize }}</dd>
+        <dt>Status</dt><dd>{{ target.status|capitalize }}</dd>
+        <dt>Password</dt><dd>{{ 'Set' if target.has_password else 'Not set yet (invitation pending)' }}</dd>
+        <dt>Email confirmed</dt><dd>{{ target.email_verified_at|dt if target.email_verified_at else 'No' }}</dd>
+        <dt>Time zone</dt><dd>{{ target.timezone }}</dd>
+        <dt>Joined</dt><dd>{{ target.created_at|dt }}</dd>
+        <dt>Last sign-in</dt><dd>{{ target.last_login_at|dt if target.last_login_at else 'Never' }}</dd>
+      </dl>
+    </div>
+    <div class="card flush">
+      <div class="card-head"><div><h2>Active sessions</h2><p>{{ sessions|length }} signed-in device{{ '' if sessions|length == 1 else 's' }}.</p></div></div>
+      {% set this_session = none %}
+      {% include "_sessions_table.html" %}
+    </div>
+  </div>
+  <div>
+    <div class="card">
+      <div class="card-head"><h2>Actions</h2></div>
+      <div class="action-list">
+        {% if target.id != user.id %}
+        <form method="post" action="/admin/users/{{ target.id }}/status" class="action-row">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          {% if target.status == 'active' %}
+            <div><h3>Disable account</h3><p>Blocks sign-in and ends all sessions.</p></div>
+            <input type="hidden" name="status" value="disabled"><button class="btn sm danger-outline">{{ icon("ban") }}Disable</button>
+          {% else %}
+            <div><h3>Enable account</h3><p>Lets the user sign in again.</p></div>
+            <input type="hidden" name="status" value="active"><button class="btn sm">Enable</button>
+          {% endif %}
+        </form>
+        <form method="post" action="/admin/users/{{ target.id }}/role" class="action-row">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          {% if target.role == 'admin' %}
+            <div><h3>Remove admin rights</h3><p>Makes this a regular user.</p></div>
+            <input type="hidden" name="role" value="user"><button class="btn sm">Make user</button>
+          {% else %}
+            <div><h3>Make admin</h3><p>Can manage users and see all activity.</p></div>
+            <input type="hidden" name="role" value="admin"><button class="btn sm">{{ icon("shield") }}Make admin</button>
+          {% endif %}
+        </form>
+        {% endif %}
+        {% if not target.email_verified_at %}
+        <form method="post" action="/admin/users/{{ target.id }}/verify-email" class="action-row">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <div><h3>Confirm email</h3><p>Mark {{ target.email }} as confirmed without the email link. Only if you know it's theirs.</p></div>
+          <button class="btn sm">{{ icon("check") }}Mark confirmed</button>
+        </form>
+        {% endif %}
+        <form method="post" action="/admin/users/{{ target.id }}/send-reset" class="action-row">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <div><h3>{{ 'Password reset' if target.has_password else 'Invitation' }}</h3><p>{{ 'Email a link to set a new password.' if target.has_password else 'Email the set-password link again.' }}</p></div>
+          <button class="btn sm" {% if target.status != 'active' %}disabled{% endif %}>{{ icon("mail") }}{{ 'Send link' if target.has_password else 'Resend' }}</button>
+        </form>
+        <form method="post" action="/admin/users/{{ target.id }}/signout" class="action-row">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <div><h3>Sign out everywhere</h3><p>Ends every active session{{ ' except this one' if target.id == user.id }}.</p></div>
+          <button class="btn sm">{{ icon("logout") }}Sign out</button>
+        </form>
+      </div>
+      {% if target.id == user.id %}<div class="card-foot" style="justify-content:flex-start"><span class="hint">This is your account. Another admin must change your role, status or delete it.</span></div>{% endif %}
+    </div>
+    {% if target.id != user.id %}
+    <div class="card danger-zone">
+      <div class="card-head"><div><h2>Delete user</h2><p>Permanent. Their activity log entries are kept.</p></div></div>
+      <div class="card-body">
+        <details class="confirm">
+          <summary class="btn sm danger-outline">{{ icon("trash") }}Delete this user…</summary>
+          <form method="post" action="/admin/users/{{ target.id }}/delete" class="form">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <label class="field"><span>Type <b>{{ target.email }}</b> to confirm</span><input name="confirm_email" required autocomplete="off"></label>
+            <button class="btn danger">Delete permanently</button>
+          </form>
+        </details>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+<div class="card flush">
+  <div class="card-head"><div><h2>Sections</h2><p>What this user has set up.</p></div></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Section</th><th>Type</th><th>Schedule</th><th>Last run</th><th>Next run</th></tr></thead>
+    <tbody>{% for s in sections %}<tr><td><b style="font-weight:600;color:var(--text)">{{ s.title }}</b><br><span class="subtle">{{ s.description }}</span></td>
+      <td>{{ s.use_case_name }}</td><td>{% if s.active %}{{ s|schedule }}{% else %}<span class="badge">Paused</span>{% endif %}</td>
+      <td>{{ s.run_status or 'never' }}</td><td class="nowrap">{{ s.next_run_at|dt if s.next_run_at else '-' }}</td></tr>
+    {% else %}<tr><td colspan="5" class="empty">No sections yet.</td></tr>{% endfor %}</tbody></table></div>
+</div>
+<div class="card flush">
+  <div class="card-head"><div><h2>Recent activity</h2><p>The latest 50 events for this user.</p></div><a class="btn sm" href="/admin/activity?user_id={{ target.id }}">Full log</a></div>
+  {% set show_user = true %}
+  {% include "_activity_table.html" %}
+</div>
+{% endblock %}

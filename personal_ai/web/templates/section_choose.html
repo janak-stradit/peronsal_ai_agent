@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Add a section{% endblock %}
+{% block content %}
+<a class="back" href="/dashboard">{{ icon("arrow-left") }}Back to dashboard</a>
+<div class="page-head"><div><h1>Add a section</h1><p>A section is one part of your briefing. Pick what it should cover.</p></div></div>
+<div class="choice-grid">
+  {% for uc in choices %}
+  <a class="choice" href="/sections/new/{{ uc.key }}">
+    <span class="choice-icon {{ uc.key }}">{{ icon(UC_ICONS.get(uc.key, "layers")) }}</span>
+    <h2>{{ uc.name }}</h2>
+    <p>{{ uc.description }}</p>
+    <span class="choice-cta">Set up {{ uc.name|lower }} →</span>
+  </a>
+  {% endfor %}
+  <div class="choice soon">
+    <span class="choice-icon">{{ icon("layers") }}</span>
+    <h2>More coming</h2>
+    <p>Markets, crypto, sports, jobs and events are planned next.</p>
+  </div>
+</div>
+{% endblock %}

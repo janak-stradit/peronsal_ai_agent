@@ -1,0 +1,23 @@
+{% from "_icons.html" import icon %}
+<div class="table-wrap">
+<table>
+  <thead><tr><th>When</th>{% if show_user %}<th>User</th><th>By</th>{% endif %}<th>Event</th><th>Result</th><th>IP address</th><th>Details</th></tr></thead>
+  <tbody>
+  {% for a in (rows if rows is defined else (activity if activity is defined else recent)) %}
+    <tr>
+      <td class="nowrap">{{ a.occurred_at|dt }}</td>
+      {% if show_user %}
+      <td>{% if a.user_id %}<a href="/admin/users/{{ a.user_id }}">{{ a.user_email }}</a>{% else %}<span class="muted">{{ a.user_email or '-' }}</span>{% endif %}</td>
+      <td>{% if a.actor_email and a.actor_email != a.user_email %}{{ a.actor_email }}{% else %}<span class="subtle">self</span>{% endif %}</td>
+      {% endif %}
+      <td><b style="font-weight:600;color:var(--text)">{{ a.action|action_label }}</b><br><span class="subtle" style="font-size:12px">{{ a.action }}</span></td>
+      <td>{% if a.result == 'failure' %}<span class="badge dot bad">Failed</span>{% else %}<span class="badge dot ok">Success</span>{% endif %}</td>
+      <td class="nowrap">{{ a.ip or '-' }}</td>
+      <td><div class="details">{% if a.details %}{% for k, v in a.details.items() %}<span>{{ k }}: {{ v }}</span>{% endfor %}{% endif %}</div></td>
+    </tr>
+  {% else %}
+    <tr><td colspan="7" class="empty">No activity yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
