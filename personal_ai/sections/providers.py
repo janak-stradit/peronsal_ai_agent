@@ -76,10 +76,11 @@ class GoogleNewsRSS:
     def fetch(self, request: dict) -> dict:
         lang = request.get("language") or "en"
         country = (request.get("country") or "US").upper()
+        window = request.get("window") or "2d"
         articles, errors = [], []
         per_topic = max(6, request.get("max_items", 3) * 3)
         for topic in request["topics"]:
-            q = urllib.parse.quote_plus(f"{topic} when:2d")
+            q = urllib.parse.quote_plus(f"{topic} when:{window}")
             feed = Feed(name=f"Google News: {topic}",
                         url=f"https://news.google.com/rss/search?q={q}&hl={lang}-{country}&gl={country}&ceid={country}:{lang}")
             result = self._fetch(feed)

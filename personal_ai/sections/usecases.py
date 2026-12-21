@@ -594,3 +594,144 @@ from .team_report import TeamDigestUseCase, TeamReportUseCase  # noqa: E402
 
 USE_CASES[TeamReportUseCase.key] = TeamReportUseCase()
 USE_CASES[TeamDigestUseCase.key] = TeamDigestUseCase()
+
+
+# ============================================================================ prospect_brief
+
+PROSPECT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "strategy_priorities": {"type": "array", "items": {"type": "string"}},
+        "recent_news": {"type": "array", "items": {
+            "type": "object",
+            "properties": {"article": {"type": "integer"}, "headline": {"type": "string"}, "detail": {"type": "string"}},
+            "required": ["article", "headline", "detail"], "additionalProperties": False}},
+        "pain_points": {"type": "array", "items": {"type": "string"}},
+        "suggested_offer": {"type": "string"},
+        "first_line_hook": {"type": "string"},
+    },
+    "required": ["strategy_priorities", "recent_news", "pain_points", "suggested_offer", "first_line_hook"],
+    "additionalProperties": False,
+}
+
+
+class ProspectBriefUseCase:
+    """One-page prospect intel brief: priorities, news, pain points, advisory offer and hook."""
+    key, name, kind = "prospect_brief", "Prospect intel brief", "news"
+    description = ("One-page brief in under 90 seconds: strategy priorities, recent news, pain points, "
+                   "suggested offer and first-line hook.")
+    output_schema = PROSPECT_SCHEMA
+    max_tokens = 2500
+
+    def defaults(self) -> dict:
+        return {"company_name": "", "domain": "", "advisory_focus": "", "max_items": 6}
+
+    def validate(self, form: dict, previous: dict | None, geocode: Callable) -> dict:
+        company = " ".join(str(form.get("company_name") or "").split())[:100]
+        if len(company) < 2:
+            raise SettingsError("Enter a company name (at least 2 characters).")
+        domain = " ".join(str(form.get("domain") or "").split())[:120]
+        focus = " ".join(str(form.get("advisory_focus") or "").split())[:2000]
+        return {"company_name": company, "domain": domain, "advisory_focus": focus, "max_items": 6}
+
+    def default_title(self, settings: dict) -> str:
+        return f"{settings['company_name']} — Prospect Brief"[:120]
+
+    def describe(self, settings: dict) -> str:
+        parts = [settings.get("company_name", "")]
+        if settings.get("domain"):
+            parts.append(settings["domain"])
+        if settings.get("advisory_focus"):
+            parts.append(settings["advisory_focus"][:60])
+        return " · ".join(p for p in parts if p)
+
+    def request(self, settings: dict) -> dict:
+        return {"topics": [settings["company_name"]], "language": "en", "country": "",
+                "max_items": settings.get("max_items", 6), "window": "30d"}
+
+    def items_count(self, data: dict) -> int:
+        return len(data.get("articles", []))
+
+    def render(self, settings: dict, data: dict) -> str:
+        company = _md_escape(settings["company_name"])
+        arts = data.get("articles", [])[:6]
+        if not arts:
+            return (f"## {_md_escape(settings['company_name'])}\n"
+                    f"No recent public news was found for {company} in the last 30 days.\n")
+        lines = [f"## Recent News — {company}"]
+        for a in arts:
+            when = _ago(a.get("published_at"))
+            lines.append(f"- [{_md_escape(a['title'])}]({a['url']}) *{_md_escape(a.get('source', ''))}"
+                         f"{', ' + when if when else ''}*")
+        return "\n".join(lines) + "\n"
+
+    def llm_prompt(self, settings: dict, data: dict, reader: dict) -> tuple[str, str] | None:
+        arts = data.get("articles", [])[:10]
+        if not arts:
+            return None
+        lines = [f"[{i + 1}] {a['title']} | {a.get('source', '')} | {a.get('published_at') or ''}"
+                 + (f"\n    {a['summary'][:240]}" if a.get("summary") else "")
+                 for i, a in enumerate(arts)]
+        domain = f" ({settings['domain']})" if settings.get("domain") else ""
+        focus = (settings.get("advisory_focus") or reader.get("advisory_profile")
+                 or "technology, data/AI operations, and WealthTech/FinTech advisory")
+        system = ("You write a crisp, executive 1-page prospect intel brief. Less is better: keep the entire output "
+                  "concise and scannable. Ground every factual claim in the numbered articles; tag any strategic "
+                  "inference not directly stated in the articles as [unverified]. Never invent URLs.")
+        user = (f"Reader: {reader['full_name']}. Advisory perspective: {focus}.\n"
+                f"Target company: {settings['company_name']}{domain}.\n\n"
+                f"Return JSON with:\n"
+                f"- strategy_priorities: 2-3 short bullets (max 18 words each).\n"
+                f"- recent_news: 2-4 most relevant articles using only numbers [1..{len(arts)}] "
+                f"(article integer, short headline <=10 words, 1-sentence detail <=25 words, no URLs).\n"
+                f"- pain_points: 2-3 likely pain points (max 18 words each; mark inferences [unverified]).\n"
+                f"- suggested_offer: 1-2 sentences (max 45 words) proposing an advisory offer aligned to {focus}.\n"
+                f"- first_line_hook: 1 sharp opening line (max 30 words) referencing a concrete recent signal.\n\n"
+                + "\n".join(lines))
+        return system, user
+
+    def finish(self, llm_text: str, settings: dict, data: dict) -> tuple[str, int]:
+        import json
+        text = llm_text.strip()
+        if text.startswith("```"):
+            text = re.sub(r"^```\w*\s*|\s*```$", "", text)
+        try:
+            parsed = json.loads(text)
+            priorities = parsed["strategy_priorities"]
+            news = parsed["recent_news"]
+            pains = parsed["pain_points"]
+            offer = str(parsed["suggested_offer"]).strip()
+            hook = str(parsed["first_line_hook"]).strip()
+        except (ValueError, KeyError, TypeError):
+            raise ValueError("prospect brief was not in the expected format") from None
+
+        arts = data.get("articles", [])[:10]
+        by_num = {i + 1: a for i, a in enumerate(arts)}
+        removed, used = 0, set()
+        out = ["## Strategy Priorities"]
+        out += [f"- {_plain(p, 200)}" for p in (priorities or [])[:3] if str(p).strip()] or ["- *[unverified]* No priorities extracted."]
+        out += ["", "## Recent News"]
+        news_lines = []
+        for item in (news or [])[:4]:
+            if not isinstance(item, dict):
+                continue
+            n = item.get("article")
+            a = by_num.get(n) if isinstance(n, int) and n not in used else None
+            if a is None:
+                removed += 1
+                continue
+            used.add(n)
+            hl = _md_escape(_plain(item.get("headline") or a["title"], 120))
+            detail = _plain(item.get("detail") or "", 240)
+            when = _ago(a.get("published_at"))
+            meta = f"{_md_escape(a.get('source', ''))}{', ' + when if when else ''}"
+            news_lines.append(f"- [{hl}]({a['url']}) — {detail} *{meta}*")
+        out += news_lines or ["- No verified news items matched."]
+        out += ["", "## Likely Pain Points"]
+        out += [f"- {_plain(p, 200)}" for p in (pains or [])[:3] if str(p).strip()] or ["- *[unverified]* No pain points extracted."]
+        out += ["", "## Suggested Advisory Offer", offer or "*[unverified]*", ""]
+        out += ["## First-Line Hook", f"> {hook}" if hook else "> *[unverified]*", ""]
+        return "\n".join(out).strip() + "\n", removed
+
+
+USE_CASES[ProspectBriefUseCase.key] = ProspectBriefUseCase()

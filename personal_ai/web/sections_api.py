@@ -24,7 +24,7 @@ class UseCaseOut(BaseModel):
 
 
 class SectionIn(BaseModel):
-    use_case: Literal["news", "weather", "events", "team_report", "team_digest"]
+    use_case: Literal["news", "weather", "events", "team_report", "team_digest", "prospect_brief"]
     title: str = ""
     settings: dict[str, Any] = Field(
         description='news: {"topics": ["AI", "startups"], "language": "en", "country": "in", "max_items": 7 (stories per topic, 6-10)}; '
@@ -123,6 +123,8 @@ def use_cases():
                    "categories": ["Music", "Sports", "Arts & Theatre", "Film", "Family", "Miscellaneous"],
                    "keyword": "optional", "max_items": "3-25 (default 10)"},
         "team_digest": {"source": "id of the admin's team_report section to follow (regular users only)"},
+        "prospect_brief": {"company_name": "target company name (required)", "domain": "optional domain",
+                           "advisory_focus": "optional advisory offer/perspective"},
     }
     return [UseCaseOut(key=uc.key, name=uc.name, description=uc.description, settings=fields[uc.key])
             for uc in USE_CASES.values()]

@@ -12,21 +12,24 @@
 <body>
 <div class="shell">
   <aside class="sidebar">
-    <a class="logo" href="/"><span class="logo-mark">{{ icon("sparkle") }}</span>Personal AI</a>
+    <div class="sidebar-head">
+      <a class="logo" href="/"><span class="logo-mark">{{ icon("sparkle") }}</span><span class="logo-text">Personal AI</span></a>
+      <button type="button" class="sidebar-toggle" id="sidebarToggle" title="Toggle sidebar" aria-label="Toggle sidebar">{{ icon("panel-left") }}</button>
+    </div>
     <div class="nav-label">Workspace</div>
     <nav class="nav">
-      <a href="/dashboard" class="{{ 'active' if path == '/dashboard' or (path.startswith('/sections') and not path.startswith('/sections/new')) }}">{{ icon("dashboard") }}Dashboard</a>
-      <a href="/sections/new" class="{{ 'active' if path.startswith('/sections/new') }}">{{ icon("plus") }}Add section</a>
-      {% if user.role == 'admin' %}<a href="/team-reports" class="{{ 'active' if path.startswith('/team-reports') }}">{{ icon("calendar") }}Weekly work upload</a>{% endif %}
-      <a href="/account" class="{{ 'active' if path == '/account' }}">{{ icon("user") }}Account</a>
+      <a href="/dashboard" title="Dashboard" class="{{ 'active' if path == '/dashboard' or (path.startswith('/sections') and not path.startswith('/sections/new')) }}">{{ icon("dashboard") }}<span class="nav-text">Dashboard</span></a>
+      <a href="/sections/new" title="Add section" class="{{ 'active' if path.startswith('/sections/new') }}">{{ icon("plus") }}<span class="nav-text">Add section</span></a>
+      {% if user.role == 'admin' %}<a href="/team-reports" title="Weekly work upload" class="{{ 'active' if path.startswith('/team-reports') }}">{{ icon("calendar") }}<span class="nav-text">Weekly work upload</span></a>{% endif %}
+      <a href="/account" title="Account" class="{{ 'active' if path == '/account' }}">{{ icon("user") }}<span class="nav-text">Account</span></a>
     </nav>
     {% if user.role == 'admin' %}
     <div class="nav-label">Administration</div>
     <nav class="nav">
-      <a href="/admin/users" class="{{ 'active' if path.startswith('/admin/users') }}">{{ icon("users") }}Users</a>
-      <a href="/admin/activity" class="{{ 'active' if path.startswith('/admin/activity') }}">{{ icon("activity") }}Activity log</a>
-      <a href="/admin/runs" class="{{ 'active' if path.startswith('/admin/runs') }}">{{ icon("layers") }}Section runs</a>
-      <a href="/docs" target="_blank" rel="noopener">{{ icon("code") }}API docs{{ icon("external", "i ext") }}</a>
+      <a href="/admin/users" title="Users" class="{{ 'active' if path.startswith('/admin/users') }}">{{ icon("users") }}<span class="nav-text">Users</span></a>
+      <a href="/admin/activity" title="Activity log" class="{{ 'active' if path.startswith('/admin/activity') }}">{{ icon("activity") }}<span class="nav-text">Activity log</span></a>
+      <a href="/admin/runs" title="Section runs" class="{{ 'active' if path.startswith('/admin/runs') }}">{{ icon("layers") }}<span class="nav-text">Section runs</span></a>
+      <a href="/docs" title="API docs" target="_blank" rel="noopener">{{ icon("code") }}<span class="nav-text">API docs</span>{{ icon("external", "i ext") }}</a>
     </nav>
     {% endif %}
     <div class="sidebar-foot">
@@ -53,5 +56,38 @@
     </main>
   </div>
 </div>
+<script>
+(function () {
+  var shell = document.querySelector('.shell');
+  var btn = document.getElementById('sidebarToggle');
+  if (shell && btn) {
+    if (localStorage.getItem('pai_sidebar_collapsed') === '1') shell.classList.add('collapsed');
+    btn.addEventListener('click', function () {
+      shell.classList.toggle('collapsed');
+      localStorage.setItem('pai_sidebar_collapsed', shell.classList.contains('collapsed') ? '1' : '0');
+    });
+  }
+  document.querySelectorAll('input[type="password"]').forEach(function (inp) {
+    var wrap = document.createElement('div');
+    wrap.className = 'pw-wrap';
+    inp.parentNode.insertBefore(wrap, inp);
+    wrap.appendChild(inp);
+    var t = document.createElement('button');
+    t.type = 'button';
+    t.className = 'pw-toggle';
+    t.setAttribute('aria-label', 'Show password');
+    var eye = '<svg class="i" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
+    var eyeOff = '<svg class="i" viewBox="0 0 24 24"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/></svg>';
+    t.innerHTML = eye;
+    t.addEventListener('click', function () {
+      var show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      t.innerHTML = show ? eyeOff : eye;
+      t.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    });
+    wrap.appendChild(t);
+  });
+})();
+</script>
 </body>
 </html>

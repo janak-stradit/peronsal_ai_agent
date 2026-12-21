@@ -104,6 +104,8 @@ def run_section(conn, deps: Deps, run_id) -> dict:
     section = query_one(conn, """SELECT id, user_id, use_case, title, settings, channel FROM core.sections
                                  WHERE id = %s""", (run["section_id"],))
     owner = acc.get_user(conn, section["user_id"])
+    if owner and not owner.get("advisory_profile") and deps.settings.principal_profile:
+        owner = {**owner, "advisory_profile": deps.settings.principal_profile}
     uc = USE_CASES[section["use_case"]]
     actor = SYSTEM_ACTOR if run["trigger"] == "schedule" else None
     try:

@@ -3,6 +3,7 @@
 {% from "_run_status.html" import run_badge %}
 {% from "_weather.html" import weather_cards %}
 {% from "_events.html" import event_cards %}
+{% from "_prospect.html" import prospect_cards %}
 {% block title %}{{ section.title }}{% endblock %}
 {% block crumbs %}<a href="/dashboard">Dashboard</a> <span>/</span> <b>{{ section.title }}</b>{% endblock %}
 {% block content %}
@@ -51,6 +52,37 @@
           {{ event_cards(section.settings, shown.data, shown.summary_md) }}
         {% elif section.use_case == 'weather' and shown.data %}
           {{ weather_cards(shown.data, shown.summary_md) }}
+        {% elif section.use_case == 'prospect_brief' %}
+          {{ prospect_cards(section, shown) }}
+        {% elif section.use_case == 'news' %}
+          <div class="dash-pills" id="newsTopicPills" style="margin-bottom:14px"></div>
+          <div class="prose" id="newsProse">{{ shown.summary_md|md }}</div>
+          <script>
+          (function () {
+            var prose = document.getElementById('newsProse'), bar = document.getElementById('newsTopicPills');
+            if (!prose || !bar) return;
+            var heads = prose.querySelectorAll('h2');
+            if (heads.length < 2) return;
+            var allBtn = document.createElement('button');
+            allBtn.type = 'button'; allBtn.className = 'dash-pill active'; allBtn.textContent = 'All (' + heads.length + ')';
+            bar.appendChild(allBtn);
+            function showTopic(idx) {
+              bar.querySelectorAll('.dash-pill').forEach(function (b, i) { b.classList.toggle('active', i === idx); });
+              var cur = 0;
+              Array.prototype.slice.call(prose.children).forEach(function (el) {
+                if (el.tagName === 'H2') cur++;
+                el.hidden = idx !== 0 && cur !== idx;
+              });
+            }
+            allBtn.addEventListener('click', function () { showTopic(0); });
+            heads.forEach(function (h, i) {
+              var b = document.createElement('button');
+              b.type = 'button'; b.className = 'dash-pill'; b.textContent = h.textContent;
+              b.addEventListener('click', function () { showTopic(i + 1); });
+              bar.appendChild(b);
+            });
+          })();
+          </script>
         {% else %}
           <div class="prose">{{ shown.summary_md|md }}</div>
         {% endif %}
@@ -92,6 +124,17 @@
     <div class="card">
       <div class="card-head"><div><h2>Files for the report</h2><p>{{ week_label }}</p></div>
         <a class="btn sm" href="/team-reports/{{ section.id }}">{{ icon("plus") }}Upload</a></div>
+      {% if section.settings.members %}
+        {% set got_cnt = uploads|length %}
+        {% set exp_cnt = section.settings.members|length %}
+        {% set pct = ((got_cnt * 100 / exp_cnt)|round|int) if exp_cnt else 0 %}
+        <div style="padding:12px 20px 4px">
+          <div style="display:flex;justify-content:space-between;font-size:12.5px;font-weight:600;color:var(--text-2)">
+            <span>Submissions</span><span>{{ got_cnt }} of {{ exp_cnt }} uploaded ({{ [pct, 100]|min }}%)</span>
+          </div>
+          <div class="prog-track"><div class="prog-fill" style="width:{{ [pct, 100]|min }}%"></div></div>
+        </div>
+      {% endif %}
       <dl class="dl">
         {% for u in uploads %}<dt>{{ u.member_name }}</dt><dd>{{ u.filename }} <span class="subtle">· {{ u.row_count }} rows</span></dd>
         {% else %}<dt>None yet</dt><dd>Share the <b>Weekly work upload</b> page with your team.</dd>{% endfor %}
@@ -124,6 +167,11 @@
         {% if section.settings.products %}<dt>Products</dt><dd>{{ section.settings.products|join(', ') }}</dd>{% endif %}
         <dt>Covers</dt><dd>{{ 'Last week' if section.settings.week == 'previous' else 'This week' }}</dd>
         {% if section.settings.focus %}<dt>AI focus</dt><dd>{{ section.settings.focus }}</dd>{% endif %}
+        {% elif section.use_case == 'prospect_brief' %}
+        <dt>Company</dt><dd>{{ section.settings.company_name }}</dd>
+        {% if section.settings.domain %}<dt>Domain</dt><dd>{{ section.settings.domain }}</dd>{% endif %}
+        {% if section.settings.advisory_focus %}<dt>Perspective</dt><dd>{{ section.settings.advisory_focus }}</dd>{% endif %}
+        <dt>Target</dt><dd>1 page max (&lt;90s)</dd>
         {% else %}
         <dt>{{ 'Places' if (section.settings.cities or [])|length > 1 else 'Place' }}</dt><dd>{% for c in section.settings.cities or [{'location': section.settings.location}] %}{{ c.location.name }}{% if not loop.last %}<br>{% endif %}{% endfor %}</dd>
         <dt>Units</dt><dd>{{ 'Metric (°C)' if section.settings.units == 'metric' else 'Imperial (°F)' }}</dd>

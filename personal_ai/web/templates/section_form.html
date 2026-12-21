@@ -7,10 +7,10 @@
   <h1>{{ 'Edit section' if section else 'New ' ~ uc.name|lower ~ ' section' }}</h1>
   <p>{{ uc.description }}</p>
 </div></div>
-<form method="post" action="{{ '/sections/' ~ section.id ~ '/edit' if section else '/sections/new/' ~ uc.key }}" class="form-layout">
+<form method="post" action="{{ '/sections/' ~ section.id ~ '/edit' if section else '/sections/new/' ~ uc.key }}" enctype="multipart/form-data" class="form-layout">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <div class="card">
-    <div class="card-head"><div><h2>What to include</h2><p>{{ {'news': 'Topics and filters for your news.', 'team_report': 'Your team and what the report should cover.', 'team_digest': 'The report your admin prepares from the team\'s weekly files.', 'events': 'Where to look, how far and what kind of events.'}.get(uc.key, 'The place and the units to use.') }}</p></div></div>
+    <div class="card-head"><div><h2>What to include</h2><p>{{ {'news': 'Topics and filters for your news.', 'team_report': 'Your team and what the report should cover.', 'team_digest': 'The report your admin prepares from the team\'s weekly files.', 'events': 'Where to look, how far and what kind of events.', 'prospect_brief': 'The company to research and your advisory perspective.'}.get(uc.key, 'The place and the units to use.') }}</p></div></div>
     <div class="card-body form">
       {% if uc.key == 'news' %}
       <label class="field"><span>Topics</span>
@@ -72,6 +72,18 @@
       <label class="field"><span>Focus for the AI <small>(optional)</small></span>
         <input name="focus" value="{{ v.focus }}" maxlength="500" placeholder="client deadlines, hours spent, blockers">
         <small>Anything the summary should pay special attention to.</small></label>
+      {% elif uc.key == 'prospect_brief' %}
+      <label class="field"><span>Company name</span>
+        <input name="company_name" value="{{ v.get('company_name', '') }}" required maxlength="100" placeholder="Envestnet">
+        <small>Required. Fetches recent news and public signals to build a concise 1-page brief.</small></label>
+      <label class="field"><span>Company domain <small>(optional)</small></span>
+        <input name="domain" value="{{ v.get('domain', '') }}" maxlength="120" placeholder="envestnet.com">
+        <small>Helps disambiguate common company names.</small></label>
+      <label class="field"><span>Advisory offer / perspective <small>(optional)</small></span>
+        <textarea name="advisory_focus" rows="3" maxlength="2000" placeholder="WealthTech modernization, cloud data pipelines &amp; AI operations">{{ v.get('advisory_focus', '') }}</textarea>
+        <small>Leave blank to use your saved Account advisory catalog automatically.</small></label>
+      <label class="field"><span>Or upload offer / company context file <small>(optional · .txt, .md, .csv, .xlsx)</small></span>
+        <input type="file" name="advisory_file" accept=".txt,.md,.csv,.xlsx"></label>
       {% else %}
       <label class="field"><span>Cities</span>
         <textarea name="location_query" rows="4" required placeholder="Pune, India&#10;Mumbai&#10;London">{{ v.location_query }}</textarea>
@@ -83,7 +95,7 @@
         </div></div>
       {% endif %}
       <label class="field"><span>Section name <small>(optional)</small></span>
-        <input name="title" value="{{ v.title }}" maxlength="120" placeholder="{{ {'news': 'AI and startups', 'team_report': 'Stradit weekly report', 'team_digest': 'Stradit weekly product update', 'events': 'Events near Pune'}.get(uc.key, 'Weather in Pune') }}"></label>
+        <input name="title" value="{{ v.title }}" maxlength="120" placeholder="{{ {'news': 'AI and startups', 'team_report': 'Stradit weekly report', 'team_digest': 'Stradit weekly product update', 'events': 'Events near Pune', 'prospect_brief': 'Envestnet — Prospect Brief'}.get(uc.key, 'Weather in Pune') }}"></label>
     </div>
   </div>
   <div class="card">

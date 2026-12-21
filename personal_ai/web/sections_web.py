@@ -23,8 +23,10 @@ from .services import ServiceError
 log = logging.getLogger("personal_ai.web")
 SETTINGS_FIELDS = ("topics", "language", "country", "max_items", "location_query", "units",
                    "team_name", "members", "week", "focus", "group_by", "products", "source",
-                   "radius", "days_ahead", "categories", "keyword")
-UC_ICONS = {"news": "news", "weather": "cloud", "team_report": "users", "team_digest": "users", "events": "calendar"}
+                   "radius", "days_ahead", "categories", "keyword",
+                   "company_name", "domain", "advisory_focus")
+UC_ICONS = {"news": "news", "weather": "cloud", "team_report": "users", "team_digest": "users",
+            "events": "calendar", "prospect_brief": "search"}
 
 
 def schedule_text(section: dict) -> str:
@@ -83,6 +85,8 @@ def form_values(section: dict | None, use_case: str, posted: dict | None = None,
                 "group_by": s.get("group_by", "product"), "products": ", ".join(s.get("products", [])),
                 "source": s.get("source", ""), "radius": s.get("radius", 10), "days_ahead": s.get("days", 7),
                 "categories": s.get("categories", []), "keyword": s.get("keyword", ""),
+                "company_name": s.get("company_name", ""), "domain": s.get("domain", ""),
+                "advisory_focus": s.get("advisory_focus", ""),
                 "schedule_time": section["schedule_time"].strftime("%H:%M"), "days": list(section["schedule_days"]),
                 "channel": section["channel"], "active": section["active"]}
     d = USE_CASES[use_case].defaults()
@@ -95,6 +99,9 @@ def form_values(section: dict | None, use_case: str, posted: dict | None = None,
         return {"title": "", "team_name": d["team_name"], "members": "", "week": "current", "focus": "",
                 "group_by": "product", "products": "",
                 "schedule_time": "18:00", "days": [4], "channel": "email", "active": True}
+    if use_case == "prospect_brief":
+        return {"title": "", "company_name": "", "domain": "", "advisory_focus": "",
+                "schedule_time": "08:00", "days": [0], "channel": "app", "active": True}
     return {"title": "", "topics": "", "language": d.get("language", "en"), "country": d.get("country", ""),
             "max_items": d.get("max_items", 7), "location_query": "", "units": d.get("units", "metric"),
             "schedule_time": "07:00", "days": list(range(7)), "channel": "app", "active": True}
@@ -113,7 +120,38 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
             conn.close()
 
     from ..sections.usecases import EVENT_CATEGORIES, event_price, event_when
+    import re as _re
+
+    def parse_prospect_md(md: str) -> dict:
+        text = md or ""
+        words = len(text.split())
+        if "## Strategy Priorities" not in text:
+            return {"structured": False, "words": words, "priorities": [], "news": [], "pains": [], "offer": "", "hook": ""}
+        sections_map: dict[str, list[str]] = {}
+        cur = ""
+        for line in text.splitlines():
+            if line.startswith("## "):
+                cur = line[3:].strip().lower()
+                sections_map[cur] = []
+            elif cur:
+                sections_map[cur].append(line)
+
+        def bullets(key: str) -> list[str]:
+            return [ln[2:].strip() for ln in sections_map.get(key, []) if ln.startswith("- ")]
+
+        news = []
+        link_re = _re.compile(r"^- \[([^\]]+)\]\(([^)]+)\)\s*(?:—\s*(.*?))?(?:\s*\*([^*]+)\*)?$")
+        for ln in sections_map.get("recent news", []):
+            m = link_re.match(ln.strip())
+            if m:
+                news.append({"title": m.group(1), "url": m.group(2), "detail": (m.group(3) or "").strip(), "meta": (m.group(4) or "").strip()})
+        offer = " ".join(ln.strip() for ln in sections_map.get("suggested advisory offer", []) if ln.strip())
+        hook = " ".join(ln.lstrip("> ").strip() for ln in sections_map.get("first-line hook", []) if ln.strip())
+        return {"structured": True, "words": words, "priorities": bullets("strategy priorities"),
+                "news": news, "pains": bullets("likely pain points"), "offer": offer, "hook": hook}
+
     templates.env.globals.update(EVENT_CATEGORIES=EVENT_CATEGORIES, ev_price=event_price, ev_when=event_when,
+                                 parse_prospect_md=parse_prospect_md,
                                  team_sources=team_sources, UC_ICONS=UC_ICONS, USE_CASES=USE_CASES, LANGUAGES=LANGUAGES, COUNTRIES=COUNTRIES, DAY_NAMES=DAY_NAMES)
 
     def form_page(request, user, use_case, values, section=None, status=200, error=None):
@@ -145,7 +183,11 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
     async def create_section(request: Request, use_case: str):
         if use_case not in USE_CASES:
             raise HTTPException(404, "Unknown use case.")
+        from ..sections.text import read_uploaded_text
         form = await h.read_form(request)
+        uploaded = await read_uploaded_text(form.get("advisory_file"), limit=2000)
+        if uploaded:
+            form["advisory_focus"] = uploaded
         days = (await request.form()).getlist("days")
         form["categories"] = (await request.form()).getlist("categories")
         run_now = "run_now" in form
@@ -189,7 +231,11 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
 
     @app.post("/sections/{section_id}/edit", include_in_schema=False)
     async def edit_section(request: Request, section_id: str):
+        from ..sections.text import read_uploaded_text
         form = await h.read_form(request)
+        uploaded = await read_uploaded_text(form.get("advisory_file"), limit=2000)
+        if uploaded:
+            form["advisory_focus"] = uploaded
         days = (await request.form()).getlist("days")
         form["categories"] = (await request.form()).getlist("categories")
         with tx(request) as conn:

@@ -14,7 +14,7 @@ from ..db import as_json, execute, query, query_one
 from .security import DUMMY_HASH, hash_password, new_token, token_hash, verify_password
 
 USER_COLS = ("id, full_name, email, timezone, role, status, email_verified_at, last_login_at, "
-             "created_at, updated_at, password_hash IS NOT NULL AS has_password")
+             "advisory_profile, created_at, updated_at, password_hash IS NOT NULL AS has_password")
 
 # Login throttling: failures inside the window that lock further attempts.
 LOGIN_WINDOW = timedelta(minutes=15)
@@ -159,6 +159,11 @@ def set_password(conn, user_id, password: str) -> None:
 def update_profile(conn, user_id, *, full_name: str, timezone_name: str) -> None:
     execute(conn, "UPDATE core.users SET full_name = %s, timezone = %s, updated_at = now() WHERE id = %s",
             (full_name, timezone_name, user_id))
+
+
+def set_advisory_profile(conn, user_id, advisory_profile: str) -> None:
+    execute(conn, "UPDATE core.users SET advisory_profile = %s, updated_at = now() WHERE id = %s",
+            (advisory_profile or None, user_id))
 
 
 def set_role(conn, user_id, role: str) -> None:

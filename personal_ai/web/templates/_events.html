@@ -7,10 +7,16 @@
   <p class="muted">No events found within {{ settings.radius or 10 }} miles of {{ settings.location.name }} in the next {{ settings.days or 7 }} days.</p>
 {% else %}
 {% if tip and not compact %}<div class="wx-tip">✨ {{ tip }}</div>{% endif %}
+{% if not compact %}
+<div class="dash-pills" style="margin-bottom:12px" id="evFilterBar">
+  <button type="button" class="dash-pill active" data-wk="all">All days ({{ events|length }})</button>
+  <button type="button" class="dash-pill" data-wk="wknd">Fri–Sun Only</button>
+</div>
+{% endif %}
 <div class="ev-list {{ 'compact' if compact }}">
   {% for e in (events[:4] if compact else events) %}
   {% set day, time = ev_when(e) %}
-  <a class="ev-card" href="{{ e.url }}" target="_blank" rel="noopener">
+  <a class="ev-card" data-day="{{ day[:3] if day else '' }}" href="{{ e.url }}" target="_blank" rel="noopener">
     <span class="ev-date">{% if e.date %}<small>{{ MONTHS[(e.date[5:7]|int) - 1] }}</small><b>{{ e.date[8:10]|int }}</b><small>{{ day[:3] }}</small>{% else %}<small>TBA</small>{% endif %}</span>
     {% if e.image and not compact %}<img class="ev-img" src="{{ e.image }}" alt="" loading="lazy">{% endif %}
     <span class="ev-body">
@@ -27,5 +33,24 @@
   {% endfor %}
 </div>
 {% if compact and events|length > 4 %}<p class="hint" style="margin-top:6px">+ {{ events|length - 4 }} more</p>{% endif %}
+{% if not compact %}
+<script>
+(function () {
+  var bar = document.getElementById('evFilterBar');
+  if (!bar) return;
+  bar.querySelectorAll('.dash-pill').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      bar.querySelectorAll('.dash-pill').forEach(function (b) { b.classList.remove('active'); });
+      btn.classList.add('active');
+      var wknd = btn.dataset.wk === 'wknd';
+      bar.parentNode.querySelectorAll('.ev-card').forEach(function (c) {
+        var d = (c.dataset.day || '').toLowerCase();
+        c.hidden = wknd && ['fri', 'sat', 'sun'].indexOf(d) === -1;
+      });
+    });
+  });
+})();
+</script>
+{% endif %}
 {% endif %}
 {% endmacro %}

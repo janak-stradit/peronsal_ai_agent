@@ -11,6 +11,7 @@ ALTER TABLE core.users ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'ac
     CHECK (status IN ('active', 'disabled'));
 ALTER TABLE core.users ADD COLUMN IF NOT EXISTS email_verified_at timestamptz;
 ALTER TABLE core.users ADD COLUMN IF NOT EXISTS last_login_at timestamptz;
+ALTER TABLE core.users ADD COLUMN IF NOT EXISTS advisory_profile text;
 
 -- ---------------------------------------------------------------------
 -- core.auth_tokens: browser sessions + one-time links (password reset, email verification).

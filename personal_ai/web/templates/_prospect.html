@@ -1,0 +1,97 @@
+{# Prospect Intel Brief structured 5-block dossier, KPIs, and outreach hook switcher. #}
+{% macro prospect_cards(section, shown) %}
+{% set pb = parse_prospect_md(shown.summary_md) %}
+{% set sec_s = ((shown.finished_at - shown.started_at).total_seconds()|round(1)) if (shown.finished_at and shown.started_at) else none %}
+<div class="pb-kpis">
+  <div class="pb-kpi"><span>Generation speed</span><b>{{ sec_s ~ 's' if sec_s is not none else '—' }}</b></div>
+  <div class="pb-kpi"><span>Verified sources</span><b>{{ pb.news|length }} cited</b></div>
+  <div class="pb-kpi"><span>Length guard</span><b>{{ pb.words }} words · &lt;1 pg</b></div>
+  <div class="pb-kpi"><span>Target company</span><b>{{ section.settings.company_name }}</b></div>
+</div>
+
+{% if pb.structured %}
+<div class="pb-grid">
+  <div class="pb-subcard">
+    <h3>1. Strategy Priorities <span class="badge ok">Sourced</span></h3>
+    <ul>
+      {% for item in pb.priorities %}<li>{{ item }}</li>{% else %}<li class="muted">No priorities extracted.</li>{% endfor %}
+    </ul>
+  </div>
+  <div class="pb-subcard">
+    <h3>2. Likely Pain Points <span class="badge warn">Inferred</span></h3>
+    <ul>
+      {% for item in pb.pains %}
+        <li>{{ item|replace('[unverified]', '')|trim }}{% if '[unverified]' in item %} <span class="badge warn">[unverified]</span>{% endif %}</li>
+      {% else %}<li class="muted">No pain points extracted.</li>{% endfor %}
+    </ul>
+  </div>
+</div>
+
+<div class="pb-subcard pb-news-card">
+  <h3>3. Recent News &amp; Signals <span class="badge brand">Last 30 days</span></h3>
+  {% for n in pb.news %}
+  <a class="pb-news-item" href="{{ n.url }}" target="_blank" rel="noopener">
+    <div><b>{{ n.title }}</b><span>{{ n.detail }}{% if n.meta %} · {{ n.meta }}{% endif %}</span></div>
+    <span class="ev-cta">Source ↗</span>
+  </a>
+  {% else %}<p class="muted">No verified news items matched.</p>{% endfor %}
+</div>
+
+<div class="pb-offer-box">
+  <div class="pb-box-label">4. Suggested Advisory Offer</div>
+  <p>{{ pb.offer }}</p>
+</div>
+
+<div class="pb-hook-box" id="pbHookBox" data-company="{{ section.settings.company_name }}" data-hook="{{ pb.hook }}" data-offer="{{ pb.offer }}">
+  <div class="pb-hook-head">
+    <div class="dash-pills">
+      <button type="button" class="dash-pill active" data-fmt="dm">LinkedIn DM</button>
+      <button type="button" class="dash-pill" data-fmt="email">Cold Email</button>
+      <button type="button" class="dash-pill" data-fmt="warm">Warm Intro</button>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button type="button" class="btn sm" id="pbCopyBrief">Copy Full Brief</button>
+      <button type="button" class="btn sm primary" id="pbCopyHook">Copy Hook</button>
+    </div>
+  </div>
+  <div class="pb-hook-text" id="pbHookText">{{ pb.hook }}</div>
+</div>
+<textarea id="pbRawMd" class="sr-only" aria-hidden="true">{{ shown.summary_md }}</textarea>
+<script>
+(function () {
+  var box = document.getElementById('pbHookBox');
+  if (!box) return;
+  var hook = box.dataset.hook || '';
+  var offer = box.dataset.offer || '';
+  var co = box.dataset.company || 'your team';
+  var out = document.getElementById('pbHookText');
+  var formats = {
+    dm: hook,
+    email: 'Subject: Quick thought for ' + co + '\n\nHi [Name],\n\n' + hook + '\n\n' + offer,
+    warm: 'Hey [Mutual Contact] — could you introduce me to the lead at ' + co + '? ' + hook
+  };
+  box.querySelectorAll('.dash-pill').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      box.querySelectorAll('.dash-pill').forEach(function (b) { b.classList.remove('active'); });
+      btn.classList.add('active');
+      out.textContent = formats[btn.dataset.fmt] || hook;
+    });
+  });
+  function copyBtn(id, getter, label) {
+    var b = document.getElementById(id);
+    if (!b) return;
+    b.addEventListener('click', function () {
+      if (navigator.clipboard) navigator.clipboard.writeText(getter());
+      var orig = b.textContent;
+      b.textContent = label;
+      setTimeout(function () { b.textContent = orig; }, 1400);
+    });
+  }
+  copyBtn('pbCopyHook', function () { return out.textContent; }, 'Copied!');
+  copyBtn('pbCopyBrief', function () { return document.getElementById('pbRawMd').value; }, 'Brief Copied!');
+})();
+</script>
+{% else %}
+<div class="prose">{{ shown.summary_md|md }}</div>
+{% endif %}
+{% endmacro %}

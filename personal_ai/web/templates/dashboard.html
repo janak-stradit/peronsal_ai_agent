@@ -18,9 +18,24 @@
 </div>
 {% endif %}
 {% if sections %}
-<div class="section-grid">
+<div class="dash-toolbar" id="dashToolbar">
+  <div class="dash-pills" id="dashPills">
+    <button type="button" class="dash-pill active" data-cat="all">All ({{ sections|length }})</button>
+    {% for uc_key, uc in USE_CASES.items() %}
+      {% set cnt = sections|selectattr('use_case', 'equalto', uc_key)|list|length %}
+      {% if cnt %}
+      <button type="button" class="dash-pill" data-cat="{{ uc_key }}">{{ uc.name }} ({{ cnt }})</button>
+      {% endif %}
+    {% endfor %}
+  </div>
+  <div class="dash-controls">
+    <input type="search" class="dash-search" id="dashSearch" placeholder="Filter sections…">
+  </div>
+</div>
+<div id="dashSections">
+<div class="section-grid" id="dashFlatGrid">
   {% for s in sections %}
-  <article class="card section-card">
+  <article class="card section-card" data-cat="{{ s.use_case }}" data-cat-name="{{ s.use_case_name }}" data-search="{{ (s.title ~ ' ' ~ s.description ~ ' ' ~ s.use_case_name)|lower }}">
     <div class="card-head">
       <a class="section-title" href="/sections/{{ s.id }}">
         <span class="choice-icon sm {{ s.use_case }}">{{ icon(UC_ICONS.get(s.use_case, "layers")) }}</span>
@@ -50,6 +65,40 @@
   </article>
   {% endfor %}
 </div>
+<p class="muted" id="dashEmptyFilter" hidden>No sections match this filter.</p>
+</div>
+<script>
+(function () {
+  var pills = document.querySelectorAll('#dashPills .dash-pill');
+  var search = document.getElementById('dashSearch');
+  var flat = document.getElementById('dashFlatGrid');
+  var emptyMsg = document.getElementById('dashEmptyFilter');
+  if (!flat) return;
+  var cards = Array.prototype.slice.call(flat.querySelectorAll('.section-card'));
+  var cat = 'all';
+
+  function apply() {
+    var q = (search.value || '').trim().toLowerCase();
+    var shown = 0;
+    cards.forEach(function (c) {
+      var ok = (cat === 'all' || c.dataset.cat === cat) && (!q || (c.dataset.search || '').indexOf(q) !== -1);
+      c.hidden = !ok;
+      if (ok) shown++;
+    });
+    emptyMsg.hidden = shown > 0;
+  }
+  pills.forEach(function (p) {
+    p.addEventListener('click', function () {
+      pills.forEach(function (x) { x.classList.remove('active'); });
+      p.classList.add('active');
+      cat = p.dataset.cat;
+      apply();
+    });
+  });
+  search.addEventListener('input', apply);
+  apply();
+})();
+</script>
 {% else %}
 <div class="card">
   <div class="empty">
