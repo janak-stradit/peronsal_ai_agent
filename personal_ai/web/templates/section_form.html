@@ -7,10 +7,10 @@
   <h1>{{ 'Edit section' if section else 'New ' ~ uc.name|lower ~ ' section' }}</h1>
   <p>{{ uc.description }}</p>
 </div></div>
-<form method="post" action="{{ '/sections/' ~ section.id ~ '/edit' if section else '/sections/new/' ~ uc.key }}" class="form-layout">
+<form method="post" action="{{ '/sections/' ~ section.id ~ '/edit' if section else '/sections/new/' ~ uc.key }}" enctype="multipart/form-data" class="form-layout">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <div class="card">
-    <div class="card-head"><div><h2>What to include</h2><p>{{ {'news': 'Topics and filters for your news.', 'team_report': 'Your team and what the report should cover.', 'team_digest': 'The report your admin prepares from the team\'s weekly files.', 'events': 'Where to look, how far and what kind of events.'}.get(uc.key, 'The place and the units to use.') }}</p></div></div>
+    <div class="card-head"><div><h2>What to include</h2><p>{{ {'news': 'Topics and filters for your news.', 'team_report': 'Your team and what the report should cover.', 'team_digest': 'The report your admin prepares from the team\'s weekly files.', 'events': 'Where to look, how far and what kind of events.', 'prospect_brief': 'The company to research and your advisory perspective.'}.get(uc.key, 'The place and the units to use.') }}</p></div></div>
     <div class="card-body form">
       {% if uc.key == 'news' %}
       <label class="field"><span>Topics</span>
@@ -25,9 +25,69 @@
           <input type="number" name="max_items" min="6" max="10" value="{{ [[v.get('max_items', 7)|int, 10]|min, 6]|max }}"></label>
       </div>
       {% elif uc.key == 'events' %}
-      <label class="field"><span>Near</span>
-        <input name="location_query" value="{{ v.location_query }}" required placeholder="Pune, India">
-        <small>{% if section and section.settings.location %}Currently: {{ section.settings.location.name }}{% else %}A city, area or address. Add the country if the name is common.{% endif %}</small></label>
+      <div class="field"><span>Cities &amp; areas <small>(up to 6)</small></span>
+        <div class="place-picker" id="eventsPicker">
+          <div class="place-chips" id="eventsChips"></div>
+          <div class="place-input-wrap">
+            <input type="text" id="eventsSearch" autocomplete="off" placeholder="Search city or area (e.g. Parlin, Wesley Chapel, Brooklyn NY)…">
+            <div class="place-menu" id="eventsMenu" hidden></div>
+          </div>
+          <textarea name="location_query" id="eventsHidden" class="sr-only" required>{{ v.location_query }}</textarea>
+        </div>
+        <small>{% if section and section.settings.location %}Add or remove cities and areas (each searched within your mile radius).{% else %}Search and select one or multiple cities or areas (up to 6).{% endif %}</small>
+      </div>
+      <script>
+      (function () {
+        var hidden = document.getElementById('eventsHidden'), chipsBox = document.getElementById('eventsChips');
+        var search = document.getElementById('eventsSearch'), menu = document.getElementById('eventsMenu');
+        if (!hidden || !chipsBox || !search || !menu) return;
+        var places = (hidden.value || '').split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
+        var timer = null;
+        function sync() {
+          hidden.value = places.join('\n');
+          chipsBox.innerHTML = '';
+          places.forEach(function (c, idx) {
+            var span = document.createElement('span'); span.className = 'place-chip'; span.textContent = c + ' ';
+            var btn = document.createElement('button'); btn.type = 'button'; btn.textContent = '×';
+            btn.addEventListener('click', function () { places.splice(idx, 1); sync(); });
+            span.appendChild(btn); chipsBox.appendChild(span);
+          });
+          search.disabled = places.length >= 6;
+          search.placeholder = places.length >= 6 ? 'Maximum 6 places selected' : 'Search city or area (e.g. Parlin, Wesley Chapel, Brooklyn NY)…';
+        }
+        function addPlace(label) {
+          if (!label || places.length >= 6 || places.indexOf(label) !== -1) return;
+          places.push(label); sync(); search.value = ''; menu.hidden = true;
+        }
+        search.addEventListener('input', function () {
+          clearTimeout(timer);
+          var q = search.value.trim();
+          if (q.length < 2) { menu.hidden = true; return; }
+          timer = setTimeout(function () {
+            fetch('/api/places?q=' + encodeURIComponent(q)).then(function (r) { return r.json(); }).then(function (items) {
+              menu.innerHTML = '';
+              if (!items || !items.length) { menu.hidden = true; return; }
+              items.forEach(function (it) {
+                var b = document.createElement('button'); b.type = 'button'; b.className = 'place-opt'; b.textContent = it.label;
+                b.addEventListener('click', function () { addPlace(it.label); });
+                menu.appendChild(b);
+              });
+              menu.hidden = false;
+            }).catch(function () { menu.hidden = true; });
+          }, 220);
+        });
+        search.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            var first = menu.querySelector('.place-opt');
+            if (!menu.hidden && first) first.click();
+            else if (search.value.trim()) addPlace(search.value.trim());
+          }
+        });
+        document.addEventListener('click', function (e) { if (!e.target.closest('#eventsPicker')) menu.hidden = true; });
+        sync();
+      })();
+      </script>
       <div class="grid grid-3">
         <label class="field"><span>Within (miles)</span><input type="number" name="radius" min="1" max="100" value="{{ v.get('radius', 10) }}"></label>
         <label class="field"><span>Days ahead</span><input type="number" name="days_ahead" min="1" max="30" value="{{ v.get('days_ahead', 7) }}"></label>
@@ -72,18 +132,137 @@
       <label class="field"><span>Focus for the AI <small>(optional)</small></span>
         <input name="focus" value="{{ v.focus }}" maxlength="500" placeholder="client deadlines, hours spent, blockers">
         <small>Anything the summary should pay special attention to.</small></label>
+      {% elif uc.key == 'prospect_brief' %}
+      <label class="field"><span>Company name</span>
+        <input name="company_name" value="{{ v.get('company_name', '') }}" required maxlength="100" placeholder="Envestnet">
+        <small>Required. Fetches recent news and public signals to build a concise 1-page brief.</small></label>
+      <label class="field"><span>Company domain <small>(optional)</small></span>
+        <input name="domain" value="{{ v.get('domain', '') }}" maxlength="120" placeholder="envestnet.com">
+        <small>Helps disambiguate common company names.</small></label>
+      <label class="field"><span>Advisory offer / perspective <small>(optional)</small></span>
+        <textarea name="advisory_focus" rows="3" maxlength="2000" placeholder="WealthTech modernization, cloud data pipelines &amp; AI operations">{{ v.get('advisory_focus', '') }}</textarea>
+        <small>Leave blank to use your saved Account advisory catalog automatically.</small></label>
+      <label class="field"><span>Or upload offer / company context file <small>(optional · .txt, .md, .csv, .xlsx)</small></span>
+        <input type="file" name="advisory_file" accept=".txt,.md,.csv,.xlsx"></label>
       {% else %}
-      <label class="field"><span>Cities</span>
-        <textarea name="location_query" rows="4" required placeholder="Pune, India&#10;Mumbai&#10;London">{{ v.location_query }}</textarea>
-        <small>One city per line, up to 6. Add the country if the name is common. Each city gets its own weather card.</small></label>
-      <div class="field"><span>Units</span>
-        <div class="segmented">
-          <label><input type="radio" name="units" value="metric" {% if v.units != 'imperial' %}checked{% endif %}><span>Metric (°C, km/h)</span></label>
-          <label><input type="radio" name="units" value="imperial" {% if v.units == 'imperial' %}checked{% endif %}><span>Imperial (°F, mph)</span></label>
-        </div></div>
+      <div class="field">
+        <span style="display:flex;justify-content:space-between;align-items:center">
+          <span>Cities <small>(up to 6)</small></span>
+          <span class="badge brand" id="weatherUnitBadge">{{ 'Imperial (°F, mph)' if v.units == 'imperial' else 'Metric (°C, km/h)' }}</span>
+        </span>
+        <div class="place-picker" id="weatherPicker">
+          <div class="place-chips" id="weatherChips"></div>
+          <div class="place-input-wrap">
+            <input type="text" id="weatherSearch" autocomplete="off" placeholder="Search city (e.g. Parlin, Wesley Chapel, New York)…">
+            <div class="place-menu" id="weatherMenu" hidden></div>
+          </div>
+          <textarea name="location_query" id="weatherHidden" class="sr-only" required>{{ v.location_query }}</textarea>
+        </div>
+        <small>Type a city name, pick from the matching City, State, Country list, and add up to 6 cities.</small>
+      </div>
+      <script>
+      (function () {
+        var hidden = document.getElementById('weatherHidden');
+        var chipsBox = document.getElementById('weatherChips');
+        var search = document.getElementById('weatherSearch');
+        var menu = document.getElementById('weatherMenu');
+        if (!hidden || !chipsBox || !search || !menu) return;
+        var cities = (hidden.value || '').split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
+        var timer = null;
+
+        function sync() {
+          hidden.value = cities.join('\n');
+          chipsBox.innerHTML = '';
+          cities.forEach(function (c, idx) {
+            var span = document.createElement('span');
+            span.className = 'place-chip';
+            span.textContent = c + ' ';
+            var btn = document.createElement('button');
+            btn.type = 'button'; btn.textContent = '×'; btn.setAttribute('aria-label', 'Remove ' + c);
+            btn.addEventListener('click', function () { cities.splice(idx, 1); sync(); });
+            span.appendChild(btn);
+            chipsBox.appendChild(span);
+          });
+          search.disabled = cities.length >= 6;
+          search.placeholder = cities.length >= 6 ? 'Maximum 6 cities selected' : 'Search city (e.g. Parlin, Wesley Chapel, New York)…';
+        }
+        function addCity(label) {
+          if (!label || cities.length >= 6 || cities.indexOf(label) !== -1) return;
+          cities.push(label);
+          sync();
+          autoUnit();
+          search.value = '';
+          menu.hidden = true;
+        }
+        var unitManual = false;
+        document.querySelectorAll('input[name="units"]').forEach(function (r) {
+          r.addEventListener('change', function () {
+            unitManual = true;
+            var badge = document.getElementById('weatherUnitBadge');
+            if (badge) badge.textContent = r.value === 'imperial' ? 'Imperial (°F, mph)' : 'Metric (°C, km/h)';
+          });
+        });
+        function autoUnit() {
+          if (unitManual || !cities.length) return;
+          var isUS = cities.some(function (c) { return /\b(united states|usa|us)\b/i.test(c); });
+          var target = isUS ? 'imperial' : 'metric';
+          var radio = document.querySelector('input[name="units"][value="' + target + '"]');
+          if (radio) radio.checked = true;
+          var badge = document.getElementById('weatherUnitBadge');
+          if (badge) badge.textContent = isUS ? 'Auto: °F, mph' : 'Auto: °C, km/h';
+        }
+        search.addEventListener('input', function () {
+          clearTimeout(timer);
+          var q = search.value.trim();
+          if (q.length < 2) { menu.hidden = true; return; }
+          timer = setTimeout(function () {
+            fetch('/api/places?q=' + encodeURIComponent(q))
+              .then(function (r) { return r.json(); })
+              .then(function (items) {
+                menu.innerHTML = '';
+                if (!items || !items.length) { menu.hidden = true; return; }
+                items.forEach(function (it) {
+                  var b = document.createElement('button');
+                  b.type = 'button'; b.className = 'place-opt';
+                  b.textContent = it.label;
+                  b.addEventListener('click', function () { addCity(it.label); });
+                  menu.appendChild(b);
+                });
+                menu.hidden = false;
+              }).catch(function () { menu.hidden = true; });
+          }, 220);
+        });
+        search.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            var first = menu.querySelector('.place-opt');
+            if (!menu.hidden && first) first.click();
+            else if (search.value.trim()) addCity(search.value.trim());
+          }
+        });
+        document.addEventListener('click', function (e) {
+          if (!e.target.closest('#weatherPicker')) menu.hidden = true;
+        });
+        sync();
+      })();
+      </script>
+      <details class="customize-box">
+        <summary>Customize units &amp; section name <small class="muted">(optional)</small></summary>
+        <div class="form" style="margin-top:12px">
+          <div class="field"><span>Units</span>
+            <div class="segmented">
+              <label><input type="radio" name="units" value="metric" {% if v.units != 'imperial' %}checked{% endif %}><span>Metric (°C, km/h)</span></label>
+              <label><input type="radio" name="units" value="imperial" {% if v.units == 'imperial' %}checked{% endif %}><span>Imperial (°F, mph)</span></label>
+            </div></div>
+          <label class="field"><span>Section name <small>(optional)</small></span>
+            <input name="title" value="{{ v.title }}" maxlength="120" placeholder="Weather in Parlin, Wesley Chapel"></label>
+        </div>
+      </details>
       {% endif %}
+      {% if uc.key != 'weather' %}
       <label class="field"><span>Section name <small>(optional)</small></span>
-        <input name="title" value="{{ v.title }}" maxlength="120" placeholder="{{ {'news': 'AI and startups', 'team_report': 'Stradit weekly report', 'team_digest': 'Stradit weekly product update', 'events': 'Events near Pune'}.get(uc.key, 'Weather in Pune') }}"></label>
+        <input name="title" value="{{ v.title }}" maxlength="120" placeholder="{{ {'news': 'AI and startups', 'team_report': 'Stradit weekly report', 'team_digest': 'Stradit weekly product update', 'events': 'Events near Pune', 'prospect_brief': 'Envestnet — Prospect Brief'}.get(uc.key, 'Weather in Pune') }}"></label>
+      {% endif %}
     </div>
   </div>
   <div class="card">

@@ -476,10 +476,23 @@ class EventsUseCase:
     def defaults(self) -> dict:
         return {"location_query": "", "radius": 10, "days": 7, "categories": [], "keyword": "", "max_items": 10}
 
+    @staticmethod
+    def places(settings: dict) -> list[dict]:
+        """[{"query", "location"}]; sections saved before multi-place support have one location."""
+        if settings.get("places"):
+            return settings["places"]
+        return [{"query": settings.get("location_query", ""), "location": settings["location"]}] \
+            if settings.get("location") else []
+
     def validate(self, form: dict, previous: dict | None, geocode: Callable) -> dict:
-        query = (form.get("location_query") or "").strip()[:120]
-        if not query:
-            raise SettingsError("Enter a city or place, such as: Pune, India.")
+        raw = form.get("places") if form.get("places") is not None else form.get("location_query")
+        if isinstance(form.get("location"), dict) and not raw:
+            raw = form["location"].get("name", "")
+        queries = _split_cities(raw if raw is not None else form.get("location") or "")
+        if not queries:
+            raise SettingsError("Enter a city or area, such as: Pune, India.")
+        if len(queries) > MAX_CITIES:
+            raise SettingsError(f"Use at most {MAX_CITIES} cities or areas per events section.")
         try:
             radius = int(form.get("radius") or 10)
             days = int(form.get("days_ahead") or form.get("days") or 7)
@@ -492,26 +505,40 @@ class EventsUseCase:
             raise SettingsError("Look ahead between 1 and 30 days.")
         if not 3 <= max_items <= 25:
             raise SettingsError("Show between 3 and 25 events.")
-        raw = form.get("categories") or []
-        categories = [c for c in (raw if isinstance(raw, list) else re.split(r"[,\n]", raw)) if c in EVENT_CATEGORIES]
-        if previous and previous.get("location_query", "").lower() == query.lower() and previous.get("location"):
-            location = previous["location"]
-        else:
-            try:
-                location = geocode(query)
-            except Exception as e:
-                raise SettingsError(f"Could not look up that place right now ({str(e)[:80]}). Try again.") from None
-            if not location:
-                raise SettingsError(f"Could not find a place called \"{query}\". Try adding the country.")
-        return {"location_query": query, "location": location, "radius": radius, "days": days,
+        raw_cats = form.get("categories") or []
+        categories = [c for c in (raw_cats if isinstance(raw_cats, list) else re.split(r"[,\n]", raw_cats)) if c in EVENT_CATEGORIES]
+        known = {p["query"].lower(): p["location"] for p in (self.places(previous) if previous else [])}
+        places, seen_coords = [], set()
+        for q in queries:
+            location = known.get(q.lower())
+            if location is None:
+                try:
+                    location = geocode(q)
+                except Exception as e:
+                    raise SettingsError(f"Could not look up '{q}' right now ({str(e)[:80]}). Try again.") from None
+                if not location:
+                    raise SettingsError(f"Could not find a place called \"{q}\". Try adding the country.")
+            coord = (round(location["latitude"], 3), round(location["longitude"], 3))
+            if coord not in seen_coords:
+                seen_coords.add(coord)
+                places.append({"query": q, "location": location})
+        return {"places": places, "location_query": "\n".join(p["query"] for p in places),
+                "location": places[0]["location"], "radius": radius, "days": days,
                 "categories": categories, "keyword": (form.get("keyword") or "").strip()[:80], "max_items": max_items}
 
     def default_title(self, settings: dict) -> str:
-        return f"Events near {settings['location']['name'].split(',')[0]}"
+        names = [p["location"]["name"].split(",")[0].strip() for p in self.places(settings)]
+        return f"Events near {', '.join(names[:3])}"[:120]
 
     def describe(self, settings: dict) -> str:
         what = ", ".join(settings.get("categories") or []) or "All events"
-        return f"{settings['location']['name']} · {settings.get('radius', 10)} mi · next {settings.get('days', 7)} days · {what}"
+        places = self.places(settings)
+        if len(places) <= 1:
+            where = settings["location"]["name"]
+        else:
+            shorts = [p["location"]["name"].split(",")[0].strip() for p in places]
+            where = ", ".join(shorts[:3]) + (f" (+{len(shorts) - 3})" if len(shorts) > 3 else "")
+        return f"{where} · {settings.get('radius', 10)} mi · next {settings.get('days', 7)} days · {what}"
 
     def request(self, settings: dict) -> dict:
         loc = settings["location"]
@@ -536,14 +563,50 @@ class EventsUseCase:
     def collect(self, conn, section: dict, owner: dict, deps=None):
         """Ticketmaster first, or Google Events first in countries Ticketmaster barely covers."""
         from . import gateway
+        from .gateway import FetchResult
         settings = section["settings"]
-        code = self.country_code(settings["location"])
-        chain = deps.providers(self.kind)
-        if code in self.GOOGLE_FIRST:
-            chain = sorted(chain, key=lambda p: p.name != "serpapi_events")
-        request = {**self.request(settings), "place": settings["location"]["name"], "country_code": code,
+        places = self.places(settings)
+        base_chain = deps.providers(self.kind)
+
+        def fetch_one(loc: dict):
+            code = self.country_code(loc)
+            chain = sorted(base_chain, key=lambda p: p.name != "serpapi_events") if code in self.GOOGLE_FIRST else base_chain
+            req = {"latitude": loc["latitude"], "longitude": loc["longitude"], "radius": settings.get("radius", 10),
+                   "days": settings.get("days", 7), "categories": settings.get("categories") or [],
+                   "keyword": settings.get("keyword") or "", "place": loc["name"], "country_code": code,
                    "max_items": settings.get("max_items", 10)}
-        return gateway.fetch(conn, chain, request)
+            return gateway.fetch(conn, chain, req)
+
+        if len(places) <= 1:
+            return fetch_one(places[0]["location"] if places else settings["location"])
+
+        merged, seen, warnings = [], set(), []
+        provider, label, from_cache = None, None, True
+        succeeded, last_err = 0, None
+        for p in places:
+            loc = p["location"]
+            short = loc["name"].split(",")[0].strip()
+            try:
+                res = fetch_one(loc)
+            except gateway.NoProviderAvailable as e:
+                last_err = e
+                warnings.append(f"{short}: {e}")
+                continue
+            succeeded += 1
+            provider = provider or res.provider
+            label = label or res.provider_label
+            from_cache = from_cache and res.from_cache
+            warnings += res.warnings
+            for ev in res.data.get("events", []):
+                key = ((ev.get("name") or "").lower(), ev.get("date"), (ev.get("venue") or "").lower())
+                if key in seen:
+                    continue
+                seen.add(key)
+                merged.append({**ev, "place_label": short})
+        if not succeeded and last_err is not None:
+            raise last_err
+        merged.sort(key=lambda e: (e.get("date") or "9999", e.get("time") or "99"))
+        return FetchResult(provider or "events", label or "Events", {"events": merged}, from_cache, warnings)
 
     def shown(self, settings: dict, data: dict) -> list[dict]:
         return [e for e in data.get("events", []) if e.get("status") not in ("cancelled", "offsale")][
@@ -594,3 +657,144 @@ from .team_report import TeamDigestUseCase, TeamReportUseCase  # noqa: E402
 
 USE_CASES[TeamReportUseCase.key] = TeamReportUseCase()
 USE_CASES[TeamDigestUseCase.key] = TeamDigestUseCase()
+
+
+# ============================================================================ prospect_brief
+
+PROSPECT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "strategy_priorities": {"type": "array", "items": {"type": "string"}},
+        "recent_news": {"type": "array", "items": {
+            "type": "object",
+            "properties": {"article": {"type": "integer"}, "headline": {"type": "string"}, "detail": {"type": "string"}},
+            "required": ["article", "headline", "detail"], "additionalProperties": False}},
+        "pain_points": {"type": "array", "items": {"type": "string"}},
+        "suggested_offer": {"type": "string"},
+        "first_line_hook": {"type": "string"},
+    },
+    "required": ["strategy_priorities", "recent_news", "pain_points", "suggested_offer", "first_line_hook"],
+    "additionalProperties": False,
+}
+
+
+class ProspectBriefUseCase:
+    """One-page prospect intel brief: priorities, news, pain points, advisory offer and hook."""
+    key, name, kind = "prospect_brief", "Prospect intel brief", "news"
+    description = ("One-page brief in under 90 seconds: strategy priorities, recent news, pain points, "
+                   "suggested offer and first-line hook.")
+    output_schema = PROSPECT_SCHEMA
+    max_tokens = 2500
+
+    def defaults(self) -> dict:
+        return {"company_name": "", "domain": "", "advisory_focus": "", "max_items": 6}
+
+    def validate(self, form: dict, previous: dict | None, geocode: Callable) -> dict:
+        company = " ".join(str(form.get("company_name") or "").split())[:100]
+        if len(company) < 2:
+            raise SettingsError("Enter a company name (at least 2 characters).")
+        domain = " ".join(str(form.get("domain") or "").split())[:120]
+        focus = " ".join(str(form.get("advisory_focus") or "").split())[:2000]
+        return {"company_name": company, "domain": domain, "advisory_focus": focus, "max_items": 6}
+
+    def default_title(self, settings: dict) -> str:
+        return f"{settings['company_name']} — Prospect Brief"[:120]
+
+    def describe(self, settings: dict) -> str:
+        parts = [settings.get("company_name", "")]
+        if settings.get("domain"):
+            parts.append(settings["domain"])
+        if settings.get("advisory_focus"):
+            parts.append(settings["advisory_focus"][:60])
+        return " · ".join(p for p in parts if p)
+
+    def request(self, settings: dict) -> dict:
+        return {"topics": [settings["company_name"]], "language": "en", "country": "",
+                "max_items": settings.get("max_items", 6), "window": "30d"}
+
+    def items_count(self, data: dict) -> int:
+        return len(data.get("articles", []))
+
+    def render(self, settings: dict, data: dict) -> str:
+        company = _md_escape(settings["company_name"])
+        arts = data.get("articles", [])[:6]
+        if not arts:
+            return (f"## {_md_escape(settings['company_name'])}\n"
+                    f"No recent public news was found for {company} in the last 30 days.\n")
+        lines = [f"## Recent News — {company}"]
+        for a in arts:
+            when = _ago(a.get("published_at"))
+            lines.append(f"- [{_md_escape(a['title'])}]({a['url']}) *{_md_escape(a.get('source', ''))}"
+                         f"{', ' + when if when else ''}*")
+        return "\n".join(lines) + "\n"
+
+    def llm_prompt(self, settings: dict, data: dict, reader: dict) -> tuple[str, str] | None:
+        arts = data.get("articles", [])[:10]
+        if not arts:
+            return None
+        lines = [f"[{i + 1}] {a['title']} | {a.get('source', '')} | {a.get('published_at') or ''}"
+                 + (f"\n    {a['summary'][:240]}" if a.get("summary") else "")
+                 for i, a in enumerate(arts)]
+        domain = f" ({settings['domain']})" if settings.get("domain") else ""
+        focus = (settings.get("advisory_focus") or reader.get("advisory_profile")
+                 or "technology, data/AI operations, and WealthTech/FinTech advisory")
+        system = ("You write a crisp, executive 1-page prospect intel brief. Less is better: keep the entire output "
+                  "concise and scannable. Ground every factual claim in the numbered articles; tag any strategic "
+                  "inference not directly stated in the articles as [unverified]. Never invent URLs.")
+        user = (f"Reader: {reader['full_name']}. Advisory perspective: {focus}.\n"
+                f"Target company: {settings['company_name']}{domain}.\n\n"
+                f"Return JSON with:\n"
+                f"- strategy_priorities: 2-3 short bullets (max 18 words each).\n"
+                f"- recent_news: 2-4 most relevant articles using only numbers [1..{len(arts)}] "
+                f"(article integer, short headline <=10 words, 1-sentence detail <=25 words, no URLs).\n"
+                f"- pain_points: 2-3 likely pain points (max 18 words each; mark inferences [unverified]).\n"
+                f"- suggested_offer: 1-2 sentences (max 45 words) proposing an advisory offer aligned to {focus}.\n"
+                f"- first_line_hook: 1 sharp opening line (max 30 words) referencing a concrete recent signal.\n\n"
+                + "\n".join(lines))
+        return system, user
+
+    def finish(self, llm_text: str, settings: dict, data: dict) -> tuple[str, int]:
+        import json
+        text = llm_text.strip()
+        if text.startswith("```"):
+            text = re.sub(r"^```\w*\s*|\s*```$", "", text)
+        try:
+            parsed = json.loads(text)
+            priorities = parsed["strategy_priorities"]
+            news = parsed["recent_news"]
+            pains = parsed["pain_points"]
+            offer = str(parsed["suggested_offer"]).strip()
+            hook = str(parsed["first_line_hook"]).strip()
+        except (ValueError, KeyError, TypeError):
+            raise ValueError("prospect brief was not in the expected format") from None
+
+        arts = data.get("articles", [])[:10]
+        by_num = {i + 1: a for i, a in enumerate(arts)}
+        removed, used = 0, set()
+        out = ["## Strategy Priorities"]
+        out += [f"- {_plain(p, 200)}" for p in (priorities or [])[:3] if str(p).strip()] or ["- *[unverified]* No priorities extracted."]
+        out += ["", "## Recent News"]
+        news_lines = []
+        for item in (news or [])[:4]:
+            if not isinstance(item, dict):
+                continue
+            n = item.get("article")
+            a = by_num.get(n) if isinstance(n, int) and n not in used else None
+            if a is None:
+                removed += 1
+                continue
+            used.add(n)
+            hl = _md_escape(_plain(item.get("headline") or a["title"], 120))
+            detail = _plain(item.get("detail") or "", 240)
+            when = _ago(a.get("published_at"))
+            meta = f"{_md_escape(a.get('source', ''))}{', ' + when if when else ''}"
+            news_lines.append(f"- [{hl}]({a['url']}) — {detail} *{meta}*")
+        out += news_lines or ["- No verified news items matched."]
+        out += ["", "## Likely Pain Points"]
+        out += [f"- {_plain(p, 200)}" for p in (pains or [])[:3] if str(p).strip()] or ["- *[unverified]* No pain points extracted."]
+        out += ["", "## Suggested Advisory Offer", offer or "*[unverified]*", ""]
+        out += ["## First-Line Hook", f"> {hook}" if hook else "> *[unverified]*", ""]
+        return "\n".join(out).strip() + "\n", removed
+
+
+USE_CASES[ProspectBriefUseCase.key] = ProspectBriefUseCase()

@@ -108,3 +108,9 @@ ON CONFLICT (key) DO NOTHING;
 INSERT INTO core.use_cases (key, name, description, sort_order) VALUES
   ('events', 'Events', 'Concerts, sports, theatre and more within a few miles of a place, for the days ahead.', 25)
 ON CONFLICT (key) DO NOTHING;
+
+-- Prospect intel brief (Phase 1): 1-page company brief in under 90 seconds.
+INSERT INTO core.use_cases (key, name, description, sort_order) VALUES
+  ('prospect_brief', 'Prospect intel brief',
+   'One-page brief in under 90 seconds: strategy priorities, recent news, pain points, offer and first-line hook.', 15)
+ON CONFLICT (key) DO NOTHING;
