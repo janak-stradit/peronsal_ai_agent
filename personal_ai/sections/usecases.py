@@ -476,10 +476,23 @@ class EventsUseCase:
     def defaults(self) -> dict:
         return {"location_query": "", "radius": 10, "days": 7, "categories": [], "keyword": "", "max_items": 10}
 
+    @staticmethod
+    def places(settings: dict) -> list[dict]:
+        """[{"query", "location"}]; sections saved before multi-place support have one location."""
+        if settings.get("places"):
+            return settings["places"]
+        return [{"query": settings.get("location_query", ""), "location": settings["location"]}] \
+            if settings.get("location") else []
+
     def validate(self, form: dict, previous: dict | None, geocode: Callable) -> dict:
-        query = (form.get("location_query") or "").strip()[:120]
-        if not query:
-            raise SettingsError("Enter a city or place, such as: Pune, India.")
+        raw = form.get("places") if form.get("places") is not None else form.get("location_query")
+        if isinstance(form.get("location"), dict) and not raw:
+            raw = form["location"].get("name", "")
+        queries = _split_cities(raw if raw is not None else form.get("location") or "")
+        if not queries:
+            raise SettingsError("Enter a city or area, such as: Pune, India.")
+        if len(queries) > MAX_CITIES:
+            raise SettingsError(f"Use at most {MAX_CITIES} cities or areas per events section.")
         try:
             radius = int(form.get("radius") or 10)
             days = int(form.get("days_ahead") or form.get("days") or 7)
@@ -492,26 +505,40 @@ class EventsUseCase:
             raise SettingsError("Look ahead between 1 and 30 days.")
         if not 3 <= max_items <= 25:
             raise SettingsError("Show between 3 and 25 events.")
-        raw = form.get("categories") or []
-        categories = [c for c in (raw if isinstance(raw, list) else re.split(r"[,\n]", raw)) if c in EVENT_CATEGORIES]
-        if previous and previous.get("location_query", "").lower() == query.lower() and previous.get("location"):
-            location = previous["location"]
-        else:
-            try:
-                location = geocode(query)
-            except Exception as e:
-                raise SettingsError(f"Could not look up that place right now ({str(e)[:80]}). Try again.") from None
-            if not location:
-                raise SettingsError(f"Could not find a place called \"{query}\". Try adding the country.")
-        return {"location_query": query, "location": location, "radius": radius, "days": days,
+        raw_cats = form.get("categories") or []
+        categories = [c for c in (raw_cats if isinstance(raw_cats, list) else re.split(r"[,\n]", raw_cats)) if c in EVENT_CATEGORIES]
+        known = {p["query"].lower(): p["location"] for p in (self.places(previous) if previous else [])}
+        places, seen_coords = [], set()
+        for q in queries:
+            location = known.get(q.lower())
+            if location is None:
+                try:
+                    location = geocode(q)
+                except Exception as e:
+                    raise SettingsError(f"Could not look up '{q}' right now ({str(e)[:80]}). Try again.") from None
+                if not location:
+                    raise SettingsError(f"Could not find a place called \"{q}\". Try adding the country.")
+            coord = (round(location["latitude"], 3), round(location["longitude"], 3))
+            if coord not in seen_coords:
+                seen_coords.add(coord)
+                places.append({"query": q, "location": location})
+        return {"places": places, "location_query": "\n".join(p["query"] for p in places),
+                "location": places[0]["location"], "radius": radius, "days": days,
                 "categories": categories, "keyword": (form.get("keyword") or "").strip()[:80], "max_items": max_items}
 
     def default_title(self, settings: dict) -> str:
-        return f"Events near {settings['location']['name'].split(',')[0]}"
+        names = [p["location"]["name"].split(",")[0].strip() for p in self.places(settings)]
+        return f"Events near {', '.join(names[:3])}"[:120]
 
     def describe(self, settings: dict) -> str:
         what = ", ".join(settings.get("categories") or []) or "All events"
-        return f"{settings['location']['name']} · {settings.get('radius', 10)} mi · next {settings.get('days', 7)} days · {what}"
+        places = self.places(settings)
+        if len(places) <= 1:
+            where = settings["location"]["name"]
+        else:
+            shorts = [p["location"]["name"].split(",")[0].strip() for p in places]
+            where = ", ".join(shorts[:3]) + (f" (+{len(shorts) - 3})" if len(shorts) > 3 else "")
+        return f"{where} · {settings.get('radius', 10)} mi · next {settings.get('days', 7)} days · {what}"
 
     def request(self, settings: dict) -> dict:
         loc = settings["location"]
@@ -536,14 +563,50 @@ class EventsUseCase:
     def collect(self, conn, section: dict, owner: dict, deps=None):
         """Ticketmaster first, or Google Events first in countries Ticketmaster barely covers."""
         from . import gateway
+        from .gateway import FetchResult
         settings = section["settings"]
-        code = self.country_code(settings["location"])
-        chain = deps.providers(self.kind)
-        if code in self.GOOGLE_FIRST:
-            chain = sorted(chain, key=lambda p: p.name != "serpapi_events")
-        request = {**self.request(settings), "place": settings["location"]["name"], "country_code": code,
+        places = self.places(settings)
+        base_chain = deps.providers(self.kind)
+
+        def fetch_one(loc: dict):
+            code = self.country_code(loc)
+            chain = sorted(base_chain, key=lambda p: p.name != "serpapi_events") if code in self.GOOGLE_FIRST else base_chain
+            req = {"latitude": loc["latitude"], "longitude": loc["longitude"], "radius": settings.get("radius", 10),
+                   "days": settings.get("days", 7), "categories": settings.get("categories") or [],
+                   "keyword": settings.get("keyword") or "", "place": loc["name"], "country_code": code,
                    "max_items": settings.get("max_items", 10)}
-        return gateway.fetch(conn, chain, request)
+            return gateway.fetch(conn, chain, req)
+
+        if len(places) <= 1:
+            return fetch_one(places[0]["location"] if places else settings["location"])
+
+        merged, seen, warnings = [], set(), []
+        provider, label, from_cache = None, None, True
+        succeeded, last_err = 0, None
+        for p in places:
+            loc = p["location"]
+            short = loc["name"].split(",")[0].strip()
+            try:
+                res = fetch_one(loc)
+            except gateway.NoProviderAvailable as e:
+                last_err = e
+                warnings.append(f"{short}: {e}")
+                continue
+            succeeded += 1
+            provider = provider or res.provider
+            label = label or res.provider_label
+            from_cache = from_cache and res.from_cache
+            warnings += res.warnings
+            for ev in res.data.get("events", []):
+                key = ((ev.get("name") or "").lower(), ev.get("date"), (ev.get("venue") or "").lower())
+                if key in seen:
+                    continue
+                seen.add(key)
+                merged.append({**ev, "place_label": short})
+        if not succeeded and last_err is not None:
+            raise last_err
+        merged.sort(key=lambda e: (e.get("date") or "9999", e.get("time") or "99"))
+        return FetchResult(provider or "events", label or "Events", {"events": merged}, from_cache, warnings)
 
     def shown(self, settings: dict, data: dict) -> list[dict]:
         return [e for e in data.get("events", []) if e.get("status") not in ("cancelled", "offsale")][

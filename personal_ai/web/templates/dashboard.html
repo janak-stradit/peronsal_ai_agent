@@ -18,52 +18,98 @@
 </div>
 {% endif %}
 {% if sections %}
-<div class="dash-toolbar" id="dashToolbar">
-  <div class="dash-pills" id="dashPills">
-    <button type="button" class="dash-pill active" data-cat="all">All ({{ sections|length }})</button>
-    {% for uc_key, uc in USE_CASES.items() %}
-      {% set cnt = sections|selectattr('use_case', 'equalto', uc_key)|list|length %}
-      {% if cnt %}
-      <button type="button" class="dash-pill" data-cat="{{ uc_key }}">{{ uc.name }} ({{ cnt }})</button>
-      {% endif %}
-    {% endfor %}
+{% set ok_cnt = sections|selectattr('run_status', 'in', ['succeeded', 'partial'])|list|length %}
+{% set fail_cnt = sections|selectattr('run_status', 'equalto', 'failed')|list|length %}
+<div class="kpis" style="margin-bottom:16px">
+  <div class="kpi"><span class="label">Total sections</span><span class="value">{{ sections|length }}</span></div>
+  <div class="kpi"><span class="label">Pinned</span><span class="value" id="kpiPinned">0</span></div>
+  <div class="kpi"><span class="label">Delivered</span><span class="value" style="color:var(--success)">{{ ok_cnt }}</span></div>
+  <div class="kpi {{ 'alert' if fail_cnt }}"><span class="label">Needs attention</span><span class="value">{{ fail_cnt }} Failed</span></div>
+</div>
+<div class="dash-toolbar" id="dashToolbar" style="flex-direction:column;align-items:stretch">
+  <div class="dash-toolbar-row">
+    <div class="dash-pills" id="dashPills">
+      <button type="button" class="dash-pill active" data-cat="all">All ({{ sections|length }})</button>
+      {% for uc_key, uc in USE_CASES.items() %}
+        {% set cnt = sections|selectattr('use_case', 'equalto', uc_key)|list|length %}
+        {% if cnt %}
+        <button type="button" class="dash-pill" data-cat="{{ uc_key }}">{{ uc.name }} ({{ cnt }})</button>
+        {% endif %}
+      {% endfor %}
+    </div>
+    <span id="dashMatchCount" class="muted" style="font-size:12.5px"></span>
   </div>
-  <div class="dash-controls">
-    <input type="search" class="dash-search" id="dashSearch" placeholder="Filter sections…">
+  <div class="dash-toolbar-row">
+    <div class="dash-controls">
+      <input type="search" class="dash-search" id="dashSearch" placeholder="Search sections…">
+      <select class="dash-select" id="dashStatus">
+        <option value="all">All statuses</option>
+        <option value="ok">Delivered</option>
+        <option value="failed">Failed</option>
+        <option value="paused">Paused</option>
+      </select>
+      <select class="dash-select" id="dashSort">
+        <option value="pinned">Sort: Pinned first</option>
+        <option value="az">Sort: Name (A–Z)</option>
+        <option value="cat">Sort: Category</option>
+      </select>
+    </div>
   </div>
 </div>
 <div id="dashSections">
 <div class="section-grid" id="dashFlatGrid">
   {% for s in sections %}
-  <article class="card section-card" data-cat="{{ s.use_case }}" data-cat-name="{{ s.use_case_name }}" data-search="{{ (s.title ~ ' ' ~ s.description ~ ' ' ~ s.use_case_name)|lower }}">
+  {% set st_group = 'paused' if not s.active else ('failed' if s.run_status == 'failed' else ('ok' if s.run_status in ('succeeded', 'partial') else 'other')) %}
+  <article class="card section-card" data-id="{{ s.id }}" data-cat="{{ s.use_case }}" data-cat-name="{{ s.use_case_name }}" data-title="{{ s.title|lower }}" data-status="{{ st_group }}" data-search="{{ (s.title ~ ' ' ~ s.description ~ ' ' ~ s.use_case_name)|lower }}">
     <div class="card-head">
+      <button type="button" class="pin-btn" data-pin="{{ s.id }}" title="Pin to top" aria-label="Pin section">★</button>
       <a class="section-title" href="/sections/{{ s.id }}">
         <span class="choice-icon sm {{ s.use_case }}">{{ icon(UC_ICONS.get(s.use_case, "layers")) }}</span>
         <span><b>{{ s.title }}</b><span>{{ s.description }}</span></span></a>
       {{ run_badge(s.run_status) }}
     </div>
-    <div class="card-body">
+    <div class="card-body dash-card-body">
       {% if s.run_status in ('succeeded', 'partial') and s.use_case == 'events' and s.run_data %}{{ event_cards(s.settings, s.run_data, s.run_summary, compact=true) }}
       {% elif s.run_status in ('succeeded', 'partial') and s.use_case == 'weather' and s.run_data %}{{ weather_cards(s.run_data, s.run_summary, compact=true) }}
-      {% elif s.run_status in ('succeeded', 'partial') %}<div class="prose clamp">{{ s.run_summary|md }}</div>
+      {% elif s.run_status in ('succeeded', 'partial') and s.use_case == 'prospect_brief' %}
+        {% set pb = parse_prospect_md(s.run_summary) %}
+        {% if pb.structured and pb.hook %}
+          <div class="pb-box-label" style="margin-bottom:6px">First-Line Hook</div>
+          <div class="pb-hook-box" style="padding:10px 12px"><div class="pb-hook-text" style="font-size:13px">{{ pb.hook }}</div></div>
+        {% else %}<div class="prose clamp">{{ s.run_summary|md }}</div>{% endif %}
+      {% elif s.run_status in ('succeeded', 'partial') %}<div class="prose">{{ s.run_summary|md }}</div>
       {% elif s.run_status == 'running' %}<p class="muted"><span class="spinner"></span> Gathering your {{ s.use_case_name|lower }}…</p>
       {% elif s.run_status == 'failed' %}<p class="danger-text">The last run failed: {{ s.run_error }}</p>
       {% else %}<p class="muted">No results yet. First run: {{ s.next_run_at|dt if s.next_run_at else 'paused' }}.</p>{% endif %}
     </div>
-    <div class="card-foot spread">
-      <span class="hint">{{ icon("calendar") }} {% if s.active %}{{ s|schedule }}{% else %}Paused{% endif %}{% if s.run_finished_at %} · updated {{ s.run_finished_at|dt }}{% endif %}</span>
-      <span class="row-actions">
+    <div class="card-foot dash-foot">
+      <div class="dash-foot-top">
+        <span class="hint">{{ icon("calendar") }} {% if s.active %}{{ s|schedule }}{% else %}Paused{% endif %}</span>
+        <button type="button" class="dash-more-btn" hidden>Show more ▾</button>
+      </div>
+      <div class="row-actions">
         <form method="post" action="/sections/{{ s.id }}/run" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
           <button class="btn sm" {% if s.run_status == 'running' %}disabled{% endif %}>{{ icon("refresh") }}Run now</button></form>
         {% if s.run_status in ('succeeded', 'partial') %}<form method="post" action="/sections/{{ s.id }}/send" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="dashboard">
           <button class="btn sm" title="Email the latest result to {{ user.email }}">{{ icon("mail") }}Send now</button></form>
         <a class="btn sm" href="/sections/{{ s.id }}/pdf" title="Download the latest result as a PDF">{{ icon("download") }}PDF</a>{% endif %}
         {% if s.use_case == 'team_report' %}<a class="btn sm" href="/team-reports/{{ s.id }}">{{ icon("plus") }}Upload</a>{% endif %}
+        {% if s.use_case == 'prospect_brief' and s.run_status in ('succeeded', 'partial') %}
+          {% set pb_btn = parse_prospect_md(s.run_summary) %}
+          {% if pb_btn.hook %}<button type="button" class="btn sm primary dash-copy-hook" data-hook="{{ pb_btn.hook }}">Copy Hook</button>{% endif %}
+        {% endif %}
         <a class="btn sm" href="/sections/{{ s.id }}">Open</a>
-      </span>
+      </div>
     </div>
   </article>
   {% endfor %}
+</div>
+<div class="pager" id="dashPager" hidden style="margin-top:16px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius)">
+  <span id="dashPgInfo"></span>
+  <div style="display:flex;gap:6px">
+    <button type="button" class="btn sm" id="dashPrev">← Prev</button>
+    <button type="button" class="btn sm" id="dashNext">Next →</button>
+  </div>
 </div>
 <p class="muted" id="dashEmptyFilter" hidden>No sections match this filter.</p>
 </div>
@@ -71,31 +117,113 @@
 (function () {
   var pills = document.querySelectorAll('#dashPills .dash-pill');
   var search = document.getElementById('dashSearch');
+  var statusSel = document.getElementById('dashStatus');
+  var sortSel = document.getElementById('dashSort');
   var flat = document.getElementById('dashFlatGrid');
   var emptyMsg = document.getElementById('dashEmptyFilter');
+  var matchCount = document.getElementById('dashMatchCount');
+  var kpiPinned = document.getElementById('kpiPinned');
+  var pager = document.getElementById('dashPager'), pgInfo = document.getElementById('dashPgInfo');
+  var prevBtn = document.getElementById('dashPrev'), nextBtn = document.getElementById('dashNext');
   if (!flat) return;
+
   var cards = Array.prototype.slice.call(flat.querySelectorAll('.section-card'));
-  var cat = 'all';
+  var pinned = {};
+  try { JSON.parse(localStorage.getItem('pai_dash_pins') || '[]').forEach(function (id) { pinned[id] = true; }); } catch (e) {}
+  var cat = 'all', page = 1, PER_PAGE = 12;
+
+  function syncPins() {
+    var cnt = 0;
+    cards.forEach(function (c) {
+      var isPin = !!pinned[c.dataset.id];
+      if (isPin) cnt++;
+      var btn = c.querySelector('.pin-btn');
+      if (btn) btn.classList.toggle('pinned', isPin);
+    });
+    if (kpiPinned) kpiPinned.textContent = cnt;
+    try { localStorage.setItem('pai_dash_pins', JSON.stringify(Object.keys(pinned).filter(function (k) { return pinned[k]; }))); } catch (e) {}
+  }
+
+  function refreshExpandButtons() {
+    cards.forEach(function (c) {
+      if (c.hidden) return;
+      var body = c.querySelector('.dash-card-body');
+      var btn = c.querySelector('.dash-more-btn');
+      if (!body || !btn) return;
+      var overflow = body.scrollHeight > 218;
+      btn.hidden = !overflow;
+      if (!overflow) c.classList.remove('expanded');
+      btn.textContent = c.classList.contains('expanded') ? 'Show less ▴' : 'Show more ▾';
+    });
+  }
 
   function apply() {
     var q = (search.value || '').trim().toLowerCase();
-    var shown = 0;
-    cards.forEach(function (c) {
-      var ok = (cat === 'all' || c.dataset.cat === cat) && (!q || (c.dataset.search || '').indexOf(q) !== -1);
-      c.hidden = !ok;
-      if (ok) shown++;
+    var st = statusSel ? statusSel.value : 'all';
+    var srt = sortSel ? sortSel.value : 'pinned';
+    var matched = cards.filter(function (c) {
+      return (cat === 'all' || c.dataset.cat === cat)
+        && (st === 'all' || c.dataset.status === st)
+        && (!q || (c.dataset.search || '').indexOf(q) !== -1);
     });
-    emptyMsg.hidden = shown > 0;
+    matched.sort(function (a, b) {
+      if (srt === 'az') return (a.dataset.title || '').localeCompare(b.dataset.title || '');
+      if (srt === 'cat') return (a.dataset.catName || '').localeCompare(b.dataset.catName || '') || (a.dataset.title || '').localeCompare(b.dataset.title || '');
+      var pa = pinned[a.dataset.id] ? 1 : 0, pb = pinned[b.dataset.id] ? 1 : 0;
+      return (pb - pa) || cards.indexOf(a) - cards.indexOf(b);
+    });
+    var totalPages = Math.max(1, Math.ceil(matched.length / PER_PAGE));
+    if (page > totalPages) page = totalPages;
+    var slice = matched.slice((page - 1) * PER_PAGE, page * PER_PAGE);
+    var sliceSet = new Set(slice);
+    cards.forEach(function (c) { c.hidden = !sliceSet.has(c); });
+    slice.forEach(function (c) { flat.appendChild(c); });
+
+    if (matchCount) matchCount.textContent = matched.length + ' matching';
+    emptyMsg.hidden = matched.length > 0;
+    if (pager) {
+      pager.hidden = matched.length <= PER_PAGE;
+      if (pgInfo) pgInfo.textContent = 'Page ' + page + ' of ' + totalPages + ' (' + slice.length + ' of ' + matched.length + ')';
+      if (prevBtn) prevBtn.disabled = page <= 1;
+      if (nextBtn) nextBtn.disabled = page >= totalPages;
+    }
+    refreshExpandButtons();
   }
+
+  cards.forEach(function (c) {
+    var pinBtn = c.querySelector('.pin-btn');
+    if (pinBtn) pinBtn.addEventListener('click', function () {
+      var id = c.dataset.id;
+      pinned[id] = !pinned[id];
+      syncPins();
+      apply();
+    });
+    var moreBtn = c.querySelector('.dash-more-btn');
+    if (moreBtn) moreBtn.addEventListener('click', function () {
+      c.classList.toggle('expanded');
+      moreBtn.textContent = c.classList.contains('expanded') ? 'Show less ▴' : 'Show more ▾';
+    });
+  });
   pills.forEach(function (p) {
     p.addEventListener('click', function () {
       pills.forEach(function (x) { x.classList.remove('active'); });
       p.classList.add('active');
-      cat = p.dataset.cat;
-      apply();
+      cat = p.dataset.cat; page = 1; apply();
     });
   });
-  search.addEventListener('input', apply);
+  search.addEventListener('input', function () { page = 1; apply(); });
+  if (statusSel) statusSel.addEventListener('change', function () { page = 1; apply(); });
+  if (sortSel) sortSel.addEventListener('change', function () { page = 1; apply(); });
+  if (prevBtn) prevBtn.addEventListener('click', function () { page--; apply(); });
+  if (nextBtn) nextBtn.addEventListener('click', function () { page++; apply(); });
+  document.querySelectorAll('.dash-copy-hook').forEach(function (b) {
+    b.addEventListener('click', function () {
+      if (navigator.clipboard) navigator.clipboard.writeText(b.dataset.hook || '');
+      var orig = b.textContent; b.textContent = 'Copied!';
+      setTimeout(function () { b.textContent = orig; }, 1300);
+    });
+  });
+  syncPins();
   apply();
 })();
 </script>

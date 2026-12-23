@@ -38,8 +38,8 @@
 </div>
 
 <div class="pb-offer-box">
-  <div class="pb-box-label">4. Suggested Advisory Offer</div>
-  <p>{{ pb.offer }}</p>
+  <div class="pb-box-label">4. Suggested Advisory Offer <span class="subtle" style="text-transform:none;font-weight:500">(editable before copying)</span></div>
+  <textarea id="pbOfferEdit" class="pb-inline-edit" rows="2">{{ pb.offer }}</textarea>
 </div>
 
 <div class="pb-hook-box" id="pbHookBox" data-company="{{ section.settings.company_name }}" data-hook="{{ pb.hook }}" data-offer="{{ pb.offer }}">
@@ -54,7 +54,7 @@
       <button type="button" class="btn sm primary" id="pbCopyHook">Copy Hook</button>
     </div>
   </div>
-  <div class="pb-hook-text" id="pbHookText">{{ pb.hook }}</div>
+  <textarea id="pbHookText" class="pb-inline-edit pb-hook-text" rows="2">{{ pb.hook }}</textarea>
 </div>
 <textarea id="pbRawMd" class="sr-only" aria-hidden="true">{{ shown.summary_md }}</textarea>
 <script>
@@ -62,19 +62,21 @@
   var box = document.getElementById('pbHookBox');
   if (!box) return;
   var hook = box.dataset.hook || '';
-  var offer = box.dataset.offer || '';
+  var offerEl = document.getElementById('pbOfferEdit');
   var co = box.dataset.company || 'your team';
   var out = document.getElementById('pbHookText');
-  var formats = {
-    dm: hook,
-    email: 'Subject: Quick thought for ' + co + '\n\nHi [Name],\n\n' + hook + '\n\n' + offer,
-    warm: 'Hey [Mutual Contact] — could you introduce me to the lead at ' + co + '? ' + hook
-  };
+  function buildFmt(fmt) {
+    var curOffer = (offerEl && offerEl.value) ? offerEl.value.trim() : (box.dataset.offer || '');
+    if (fmt === 'email') return 'Subject: Quick thought for ' + co + '\n\nHi [Name],\n\n' + hook + '\n\n' + curOffer;
+    if (fmt === 'warm') return 'Hey [Mutual Contact] — could you introduce me to the lead at ' + co + '? ' + hook;
+    return hook;
+  }
   box.querySelectorAll('.dash-pill').forEach(function (btn) {
     btn.addEventListener('click', function () {
       box.querySelectorAll('.dash-pill').forEach(function (b) { b.classList.remove('active'); });
       btn.classList.add('active');
-      out.textContent = formats[btn.dataset.fmt] || hook;
+      out.value = buildFmt(btn.dataset.fmt);
+      out.rows = btn.dataset.fmt === 'email' ? 5 : 2;
     });
   });
   function copyBtn(id, getter, label) {
@@ -87,7 +89,7 @@
       setTimeout(function () { b.textContent = orig; }, 1400);
     });
   }
-  copyBtn('pbCopyHook', function () { return out.textContent; }, 'Copied!');
+  copyBtn('pbCopyHook', function () { return out.value; }, 'Copied!');
   copyBtn('pbCopyBrief', function () { return document.getElementById('pbRawMd').value; }, 'Brief Copied!');
 })();
 </script>

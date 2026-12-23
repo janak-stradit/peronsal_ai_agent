@@ -19,7 +19,7 @@ from typing import Any, Callable
 from ..agents.briefing.feeds import clean_text, fetch_feed, Feed
 
 USER_AGENT = "personal-ai/0.1"
-TIMEOUT_S = 20
+TIMEOUT_S = 40
 
 
 class ProviderError(RuntimeError):
@@ -32,14 +32,19 @@ def http_get_json(url: str, params: dict | None = None, headers: dict | None = N
         url = f"{url}?{urllib.parse.urlencode({k: v for k, v in params.items() if v not in (None, '')})}"
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json",
                                                **(headers or {})})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        body = e.read().decode("utf-8", errors="replace")[:300]
-        raise ProviderError(f"HTTP {e.code}: {body}") from None
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
-        raise ProviderError(f"{type(e).__name__}: {e}"[:300]) from None
+    for attempt in range(2):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", errors="replace")[:300]
+            raise ProviderError(f"HTTP {e.code}: {body}") from None
+        except TimeoutError as e:
+            if attempt == 0:
+                continue
+            raise ProviderError(f"{type(e).__name__}: {e}"[:300]) from None
+        except (urllib.error.URLError, json.JSONDecodeError) as e:
+            raise ProviderError(f"{type(e).__name__}: {e}"[:300]) from None
 
 
 Http = Callable[..., Any]
@@ -156,15 +161,102 @@ UNITS = {"metric": {"temp": "°C", "wind": "km/h", "precip": "mm"},
          "imperial": {"temp": "°F", "wind": "mph", "precip": "in"}}
 
 
-def geocode(name: str, http: Http = http_get_json) -> dict | None:
-    """Best match for a place name (Open-Meteo geocoding, no key)."""
+def _place_label(r: dict) -> str:
+    """Format 'Area, District/City, State, Country' without duplicate parts."""
+    parts: list[str] = []
+    for key in ("name", "admin3", "admin2", "admin1", "country"):
+        val = (r.get(key) or "").strip()
+        if val and val.lower() not in {p.lower() for p in parts}:
+            parts.append(val)
+    return ", ".join(parts)
+
+
+def _nominatim_label(item: dict) -> str:
+    addr = item.get("address") or {}
+    parts: list[str] = []
+    head = (item.get("name") or (item.get("display_name") or "").split(",")[0]).strip()
+    city = (addr.get("city") or addr.get("town") or addr.get("village") or addr.get("county") or "").strip()
+    for val in (head, addr.get("suburb") or "", city, addr.get("state") or "", addr.get("country") or ""):
+        v = val.strip()
+        if v and v.lower() not in {p.lower() for p in parts}:
+            parts.append(v)
+    return ", ".join(parts)
+
+
+def _nominatim_search(q: str, count: int, http: Http) -> list[dict]:
+    try:
+        items = http("https://nominatim.openstreetmap.org/search",
+                     {"q": q, "format": "jsonv2", "addressdetails": 1, "limit": count})
+    except Exception:
+        return []
+    if not isinstance(items, list):
+        return []
+    out = []
+    for it in items:
+        label = _nominatim_label(it)
+        if not label or "lat" not in it or "lon" not in it:
+            continue
+        addr = it.get("address") or {}
+        out.append({"label": label, "name": label,
+                    "latitude": round(float(it["lat"]), 4), "longitude": round(float(it["lon"]), 4),
+                    "timezone": "UTC", "country_code": (addr.get("country_code") or "").lower(),
+                    "admin1": addr.get("state") or "", "country": addr.get("country") or ""})
+    return out
+
+
+def geocode_search(name: str, count: int = 8, http: Http = http_get_json) -> list[dict]:
+    """Return matching places (area, city/district, state, country) from Open-Meteo, with Nominatim fallback."""
+    q = (name or "").strip()
+    if len(q) < 2:
+        return []
     data = http("https://geocoding-api.open-meteo.com/v1/search",
-                {"name": name, "count": 1, "language": "en", "format": "json"})
-    results = data.get("results") or []
-    if not results:
+                {"name": q, "count": max(count, 10), "language": "en", "format": "json"})
+    raw = sorted(data.get("results") or [], key=lambda r: r.get("population") or 0, reverse=True)
+    out, seen = [], set()
+    for r in raw:
+        label = _place_label(r)
+        if label and label.lower() not in seen:
+            seen.add(label.lower())
+            out.append({"label": label, "name": r.get("name") or "", "admin1": r.get("admin1") or "",
+                        "country": r.get("country") or ""})
+            if len(out) >= count:
+                break
+    if len(out) < 2:
+        for it in _nominatim_search(q, count, http):
+            if it["label"].lower() not in seen:
+                seen.add(it["label"].lower())
+                out.append({"label": it["label"], "name": it["name"], "admin1": it["admin1"], "country": it["country"]})
+                if len(out) >= count:
+                    break
+    return out
+
+
+def geocode(name: str, http: Http = http_get_json) -> dict | None:
+    """Best match for a place name (Open-Meteo primary, Nominatim fallback)."""
+    q = (name or "").strip()
+    if len(q) < 2:
         return None
-    r = results[0]
-    label = ", ".join(x for x in (r.get("name"), r.get("admin1"), r.get("country")) if x)
+    data = http("https://geocoding-api.open-meteo.com/v1/search",
+                {"name": q, "count": 1, "language": "en", "format": "json"})
+    results = data.get("results") or []
+    r = results[0] if results else None
+    if r is None and "," in q:
+        parts = [p.strip().lower() for p in q.split(",") if p.strip()]
+        cand = http("https://geocoding-api.open-meteo.com/v1/search",
+                    {"name": parts[0], "count": 10, "language": "en", "format": "json"}).get("results") or []
+        for item in cand:
+            lbl = _place_label(item).lower()
+            if lbl == q.lower() or all(p in lbl for p in parts[1:]):
+                r = item
+                break
+    if r is None:
+        nom = _nominatim_search(q, 1, http)
+        if nom:
+            n = nom[0]
+            return {"name": n["label"], "latitude": n["latitude"], "longitude": n["longitude"],
+                    "timezone": "UTC", "country_code": n["country_code"]}
+        return None
+    label = _place_label(r)
     return {"name": label, "latitude": round(float(r["latitude"]), 4), "longitude": round(float(r["longitude"]), 4),
             "timezone": r.get("timezone") or "UTC", "country_code": (r.get("country_code") or "").lower()}
 

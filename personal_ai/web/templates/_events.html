@@ -11,18 +11,27 @@
 <div class="dash-pills" style="margin-bottom:12px" id="evFilterBar">
   <button type="button" class="dash-pill active" data-wk="all">All days ({{ events|length }})</button>
   <button type="button" class="dash-pill" data-wk="wknd">Fri–Sun Only</button>
+  {% set seen_cats = [] %}
+  {% for e in events %}
+    {% set c_lbl = e.category or e.genre %}
+    {% if c_lbl and c_lbl != 'Undefined' and c_lbl not in seen_cats %}
+      {% set _ = seen_cats.append(c_lbl) %}
+      <button type="button" class="dash-pill" data-evcat="{{ c_lbl|lower }}">{{ c_lbl }}</button>
+    {% endif %}
+  {% endfor %}
 </div>
 {% endif %}
 <div class="ev-list {{ 'compact' if compact }}">
   {% for e in (events[:4] if compact else events) %}
   {% set day, time = ev_when(e) %}
-  <a class="ev-card" data-day="{{ day[:3] if day else '' }}" href="{{ e.url }}" target="_blank" rel="noopener">
+  <a class="ev-card" data-day="{{ day[:3] if day else '' }}" data-evcat="{{ ((e.category or e.genre) or '')|lower }}" href="{{ e.url }}" target="_blank" rel="noopener">
     <span class="ev-date">{% if e.date %}<small>{{ MONTHS[(e.date[5:7]|int) - 1] }}</small><b>{{ e.date[8:10]|int }}</b><small>{{ day[:3] }}</small>{% else %}<small>TBA</small>{% endif %}</span>
     {% if e.image and not compact %}<img class="ev-img" src="{{ e.image }}" alt="" loading="lazy">{% endif %}
     <span class="ev-body">
       <b class="ev-name">{{ e.name }}</b>
       <span class="ev-meta">{% if time %}{{ time }} · {% endif %}{{ e.venue }}{% if e.distance is not none %} · {{ '%.1f'|format(e.distance) }} mi{% endif %}</span>
       {% if not compact %}<span class="ev-tags">
+        {% if e.place_label %}<span class="ev-chip">{{ e.place_label }}</span>{% endif %}
         {% if e.genre and e.genre != 'Undefined' %}<span class="ev-chip">{{ e.genre }}</span>{% elif e.category %}<span class="ev-chip">{{ e.category }}</span>{% endif %}
         {% if ev_price(e) %}<span class="ev-chip price">{{ ev_price(e) }}</span>{% endif %}
         {% if e.status == 'rescheduled' %}<span class="ev-chip warn">Rescheduled</span>{% endif %}
@@ -38,15 +47,27 @@
 (function () {
   var bar = document.getElementById('evFilterBar');
   if (!bar) return;
+  var wknd = false, cat = '';
+  function apply() {
+    bar.parentNode.querySelectorAll('.ev-card').forEach(function (c) {
+      var d = (c.dataset.day || '').toLowerCase();
+      var ec = (c.dataset.evcat || '').toLowerCase();
+      var okDay = !wknd || ['fri', 'sat', 'sun'].indexOf(d) !== -1;
+      var okCat = !cat || ec === cat;
+      c.hidden = !(okDay && okCat);
+    });
+  }
   bar.querySelectorAll('.dash-pill').forEach(function (btn) {
     btn.addEventListener('click', function () {
-      bar.querySelectorAll('.dash-pill').forEach(function (b) { b.classList.remove('active'); });
-      btn.classList.add('active');
-      var wknd = btn.dataset.wk === 'wknd';
-      bar.parentNode.querySelectorAll('.ev-card').forEach(function (c) {
-        var d = (c.dataset.day || '').toLowerCase();
-        c.hidden = wknd && ['fri', 'sat', 'sun'].indexOf(d) === -1;
-      });
+      if (btn.dataset.wk) {
+        wknd = btn.dataset.wk === 'wknd';
+        bar.querySelectorAll('[data-wk]').forEach(function (b) { b.classList.remove('active'); });
+        btn.classList.add('active');
+      } else if (btn.dataset.evcat !== undefined) {
+        cat = cat === btn.dataset.evcat ? '' : btn.dataset.evcat;
+        bar.querySelectorAll('[data-evcat]').forEach(function (b) { b.classList.toggle('active', b.dataset.evcat === cat); });
+      }
+      apply();
     });
   });
 })();

@@ -79,7 +79,8 @@ def form_values(section: dict | None, use_case: str, posted: dict | None = None,
         return {"title": section["title"], "topics": ", ".join(s.get("topics", [])), "language": s.get("language", "en"),
                 "country": s.get("country", ""), "max_items": max(6, min(int(s.get("max_items", 7)), 10)),
                 "location_query": "\n".join(c["query"] for c in USE_CASES["weather"].cities(s)) if section["use_case"] == "weather"
-                else s.get("location_query", ""), "units": s.get("units", "metric"),
+                else ("\n".join(p["query"] for p in USE_CASES["events"].places(s)) if section["use_case"] == "events"
+                      else s.get("location_query", "")), "units": s.get("units", "metric"),
                 "team_name": s.get("team_name", ""), "members": ", ".join(s.get("members", [])),
                 "week": s.get("week", "current"), "focus": s.get("focus", ""),
                 "group_by": s.get("group_by", "product"), "products": ", ".join(s.get("products", [])),
@@ -158,6 +159,16 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
         return h.render(request, "section_form.html", status, user=user, uc=USE_CASES[use_case], v=values,
                         section=section, error=error)
 
+    @app.get("/api/places", include_in_schema=False)
+    def search_places(request: Request, q: str = ""):
+        from ..sections.providers import ProviderError, geocode_search
+        with tx(request) as conn:
+            h.require_user(request, conn)
+        try:
+            return geocode_search(q, count=6)
+        except ProviderError:
+            return []
+
     @app.get("/sections/new", response_class=HTMLResponse, include_in_schema=False)
     def choose_use_case(request: Request):
         with tx(request) as conn:
@@ -168,7 +179,7 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
         return h.render(request, "section_choose.html", user=user, choices=choices)
 
     @app.get("/sections/new/{use_case}", response_class=HTMLResponse, include_in_schema=False)
-    def new_section_page(request: Request, use_case: str):
+    def new_section_page(request: Request, use_case: str, company: str = ""):
         if use_case not in USE_CASES:
             raise HTTPException(404, "Unknown use case.")
         with tx(request) as conn:
@@ -177,7 +188,10 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
         if (getattr(uc, "admin_only", False) and user["role"] != "admin") or \
                 (getattr(uc, "users_only", False) and user["role"] == "admin"):
             raise HTTPException(404, "Unknown use case.")
-        return form_page(request, user, use_case, form_values(None, use_case))
+        vals = form_values(None, use_case)
+        if use_case == "prospect_brief" and company:
+            vals["company_name"] = company[:100]
+        return form_page(request, user, use_case, vals)
 
     @app.post("/sections/new/{use_case}", include_in_schema=False)
     async def create_section(request: Request, use_case: str):
@@ -273,6 +287,28 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
         pdf = make_pdf(section["title"], shown["summary_md"], when=when, subtitle=USE_CASES[section["use_case"]].name)
         return Response(pdf, media_type="application/pdf", headers={
             "Content-Disposition": f'attachment; filename="{pdf_filename(section["title"], when)}"'})
+
+    @app.get("/sections/{section_id}/csv", include_in_schema=False)
+    def section_csv(request: Request, section_id: str):
+        """Export uploaded team weekly report rows as CSV."""
+        import csv
+        import io
+        with tx(request) as conn:
+            _, user = h.require_user(request, conn)
+            section = sec.get_section(conn, user["id"], section_id)
+            if section["use_case"] != "team_report":
+                raise HTTPException(404, "CSV export is only available for team weekly reports.")
+            week = team.current_week(user["timezone"], previous=section["settings"].get("week") == "previous")
+            uploads = team.list_uploads(conn, section["id"], week=week)
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["member", "filename", "sheet", "row"])
+        for u in uploads:
+            for sh in u.get("sheets") or []:
+                for row in sh.get("rows") or []:
+                    w.writerow([u["member_name"], u["filename"], sh.get("name", ""), " | ".join(str(c) for c in row if c is not None)])
+        return Response(buf.getvalue(), media_type="text/csv", headers={
+            "Content-Disposition": f'attachment; filename="team_report_{week.isoformat()}.csv"'})
 
     @app.post("/sections/{section_id}/run", include_in_schema=False)
     async def run_now(request: Request, section_id: str):

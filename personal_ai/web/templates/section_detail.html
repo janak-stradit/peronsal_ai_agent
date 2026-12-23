@@ -26,6 +26,8 @@
       <button class="btn" title="Email the latest result to {{ user.email }}">{{ icon("mail") }}Send now</button></form>{% endif %}
     {% if shown and shown.status in ('succeeded', 'partial') %}
     <a class="btn" href="/sections/{{ section.id }}/pdf?run={{ shown.id }}" title="Download this result as a PDF">{{ icon("download") }}Download PDF</a>{% endif %}
+    {% if section.use_case == 'team_report' %}
+    <a class="btn" href="/sections/{{ section.id }}/csv" title="Export uploaded team rows as CSV">{{ icon("download") }}Export CSV</a>{% endif %}
     <a class="btn" href="/sections/{{ section.id }}/edit">{{ icon("edit") }}Edit</a>
     <form method="post" action="/sections/{{ section.id }}/toggle" class="inline">
       <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -55,12 +57,31 @@
         {% elif section.use_case == 'prospect_brief' %}
           {{ prospect_cards(section, shown) }}
         {% elif section.use_case == 'news' %}
+          <div class="tldr-box" id="newsTldr" hidden><b>Top Takeaways Today</b><ul id="newsTldrList"></ul></div>
           <div class="dash-pills" id="newsTopicPills" style="margin-bottom:14px"></div>
           <div class="prose" id="newsProse">{{ shown.summary_md|md }}</div>
           <script>
           (function () {
             var prose = document.getElementById('newsProse'), bar = document.getElementById('newsTopicPills');
             if (!prose || !bar) return;
+            var tldrBox = document.getElementById('newsTldr'), tldrList = document.getElementById('newsTldrList');
+            var paras = prose.querySelectorAll('p');
+            for (var p = 0; p < Math.min(3, paras.length); p++) {
+              if (paras[p].textContent.trim()) {
+                var li = document.createElement('li'); li.textContent = paras[p].textContent.trim();
+                tldrList.appendChild(li); tldrBox.hidden = false;
+              }
+            }
+            prose.querySelectorAll('li a').forEach(function (a) {
+              var guess = a.textContent.trim().split(/[\s,:;-]+/).slice(0, 2).join(' ');
+              if (guess.length >= 2) {
+                var lnk = document.createElement('a');
+                lnk.className = 'news-pb-btn';
+                lnk.href = '/sections/new/prospect_brief?company=' + encodeURIComponent(guess);
+                lnk.textContent = 'Prospect Brief →';
+                a.parentNode.appendChild(lnk);
+              }
+            });
             var heads = prose.querySelectorAll('h2');
             if (heads.length < 2) return;
             var allBtn = document.createElement('button');
@@ -80,6 +101,30 @@
               b.type = 'button'; b.className = 'dash-pill'; b.textContent = h.textContent;
               b.addEventListener('click', function () { showTopic(i + 1); });
               bar.appendChild(b);
+            });
+          })();
+          </script>
+        {% elif section.use_case == 'team_report' %}
+          <div class="dash-pills" style="margin-bottom:14px" id="teamFilterBar">
+            <button type="button" class="dash-pill active" data-mode="all">Full Report</button>
+            <button type="button" class="dash-pill" data-mode="blockers">Blockers &amp; Deadlines Only</button>
+          </div>
+          <div class="prose" id="teamProse">{{ shown.summary_md|md }}</div>
+          <script>
+          (function () {
+            var bar = document.getElementById('teamFilterBar'), prose = document.getElementById('teamProse');
+            if (!bar || !prose) return;
+            bar.querySelectorAll('.dash-pill').forEach(function (btn) {
+              btn.addEventListener('click', function () {
+                bar.querySelectorAll('.dash-pill').forEach(function (b) { b.classList.remove('active'); });
+                btn.classList.add('active');
+                var onlyBlk = btn.dataset.mode === 'blockers';
+                prose.querySelectorAll('li').forEach(function (li) {
+                  var hit = /block|delay|pending|risk|wait|stuck|deadline|issue/i.test(li.textContent);
+                  li.hidden = onlyBlk && !hit;
+                  if (hit && onlyBlk) li.classList.add('blocker-hit'); else li.classList.remove('blocker-hit');
+                });
+              });
             });
           })();
           </script>
@@ -152,7 +197,8 @@
         <dt>Country</dt><dd>{{ COUNTRIES[section.settings.country] }}</dd>
         <dt>Stories</dt><dd>{{ [[section.settings.max_items|int, 10]|min, 6]|max }} per topic</dd>
         {% elif section.use_case == 'events' %}
-        <dt>Near</dt><dd>{{ section.settings.location.name }}</dd>
+        {% set ev_places = USE_CASES['events'].places(section.settings) %}
+        <dt>{{ 'Places' if ev_places|length > 1 else 'Near' }}</dt><dd><div class="place-chips">{% for p in ev_places %}<span class="place-chip" style="font-size:12px;padding:2px 8px">{{ p.location.name }}</span>{% endfor %}</div></dd>
         <dt>Radius</dt><dd>{{ section.settings.radius }} miles{% if USE_CASES['events'].country_code(section.settings.location) in USE_CASES['events'].GOOGLE_FIRST %}<br><span class="subtle">Google Events covers the whole city</span>{% endif %}</dd>
         <dt>Looks ahead</dt><dd>{{ section.settings.days }} days</dd>
         <dt>Categories</dt><dd>{{ section.settings.categories|join(', ') or 'All' }}</dd>
