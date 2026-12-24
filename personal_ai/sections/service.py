@@ -82,7 +82,7 @@ def list_sections(conn, user_id) -> list[dict]:
         FROM core.sections s
         LEFT JOIN LATERAL (SELECT * FROM core.section_runs r WHERE r.section_id = s.id
                            ORDER BY r.started_at DESC LIMIT 1) lr ON true
-        WHERE s.user_id = %s ORDER BY s.created_at""", (user_id,))
+        WHERE s.user_id = %s ORDER BY s.created_at DESC""", (user_id,))
     for r in rows:
         r["use_case_name"] = USE_CASES[r["use_case"]].name if r["use_case"] in USE_CASES else r["use_case"]
         r["description"] = describe(r)
@@ -178,6 +178,8 @@ def create_section(conn, deps: Deps, user: dict, form: dict, *, client=None) -> 
         raise ServiceError(403, f"Only an admin can add a {uc.name.lower()} section.")
     if getattr(uc, "users_only", False) and user.get("role") == "admin":
         raise ServiceError(403, f"Admins run the {uc.name.lower()} itself: add that section instead.")
+    if user.get("role") != "admin" and user.get("allowed_use_cases") is not None and uc.key not in user["allowed_use_cases"]:
+        raise ServiceError(403, "You do not have access to this section type.")
     if getattr(uc, "max_per_user", None):
         mine = query_one(conn, "SELECT count(*) AS n FROM core.sections WHERE user_id = %s AND use_case = %s",
                          (user["id"], uc.key))["n"]

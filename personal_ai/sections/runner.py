@@ -26,7 +26,7 @@ def _summarize(conn, deps: Deps, uc, section: dict, data: dict, reader: dict, ru
     prompt = uc.llm_prompt(section["settings"], data, reader)
     if prompt is None or deps.llm_factory is None:
         return plain, info, []
-    model = deps.settings.model_writer if uc.kind in ("news", "team") else deps.settings.model_filter
+    model = deps.settings.model_writer if uc.kind in ("news", "team", "pitch") else deps.settings.model_filter
     try:
         llm = deps.llm_factory()
         output_config = {"effort": "low"}

@@ -1,9 +1,13 @@
 {% from "_icons.html" import icon %}
+{% set items = rows if rows is defined else (activity if activity is defined else recent) %}
+{% set ns = namespace(cost=0.0, tokens=0) %}
 <div class="table-wrap">
 <table>
-  <thead><tr><th>When</th>{% if show_user %}<th>User</th><th>By</th>{% endif %}<th>Event</th><th>Result</th><th>IP address</th><th>Details</th></tr></thead>
+  <thead><tr><th>When</th>{% if show_user %}<th>User</th><th>By</th>{% endif %}<th>Event</th><th>Result</th><th>IP address</th><th>Details</th>{% if show_user %}<th class="num">Cost (USD)</th>{% endif %}</tr></thead>
   <tbody>
-  {% for a in (rows if rows is defined else (activity if activity is defined else recent)) %}
+  {% for a in items %}
+    {% if a.run_cost_usd is not none %}{% set ns.cost = ns.cost + (a.run_cost_usd|float) %}{% endif %}
+    {% if a.run_tokens_in or a.run_tokens_out %}{% set ns.tokens = ns.tokens + (a.run_tokens_in or 0) + (a.run_tokens_out or 0) %}{% endif %}
     <tr>
       <td class="nowrap">{{ a.occurred_at|dt }}</td>
       {% if show_user %}
@@ -14,10 +18,26 @@
       <td>{% if a.result == 'failure' %}<span class="badge dot bad">Failed</span>{% else %}<span class="badge dot ok">Success</span>{% endif %}</td>
       <td class="nowrap">{{ a.ip or '-' }}</td>
       <td><div class="details">{% if a.details %}{% for k, v in a.details.items() %}<span>{{ k }}: {{ v }}</span>{% endfor %}{% endif %}</div></td>
+      {% if show_user %}
+      <td class="num">
+        {% if a.run_cost_usd is not none %}
+          <b>${{ '%.5f'|format(a.run_cost_usd) }}</b>
+          {% if (a.run_tokens_in or 0) + (a.run_tokens_out or 0) > 0 %}<br><span class="subtle">{{ '{:,}'.format((a.run_tokens_in or 0) + (a.run_tokens_out or 0)) }} tok</span>{% endif %}
+        {% else %}<span class="subtle">-</span>{% endif %}
+      </td>
+      {% endif %}
     </tr>
   {% else %}
-    <tr><td colspan="7" class="empty">No activity yet.</td></tr>
+    <tr><td colspan="{{ 8 if show_user else 5 }}" class="empty">No activity yet.</td></tr>
   {% endfor %}
   </tbody>
+  {% if show_user and items %}
+  <tfoot>
+    <tr style="background:var(--surface-2);font-weight:600">
+      <td colspan="7" class="num">Total (shown)</td>
+      <td class="num">${{ '%.5f'|format(ns.cost) }}{% if ns.tokens > 0 %}<br><span class="subtle" style="font-weight:400">{{ '{:,}'.format(ns.tokens) }} tok</span>{% endif %}</td>
+    </tr>
+  </tfoot>
+  {% endif %}
 </table>
 </div>

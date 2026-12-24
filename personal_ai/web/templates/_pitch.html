@@ -1,0 +1,91 @@
+{# Say it in 30 seconds: KPI strip, 30s/15s/3-bullet switcher, live word/seconds meter, and 30s rehearsal timer. #}
+{% macro pitch_cards(section, shown) %}
+{% set pt = parse_pitch_md(shown.summary_md) %}
+{% if pt.structured %}
+<div class="pb-kpis">
+  <div class="pb-kpi"><span>Speaking time</span><b id="ptTime" style="color:{{ 'var(--success)' if pt.seconds <= 30 else 'var(--warning)' }}">~{{ pt.seconds }}s / 30s</b></div>
+  <div class="pb-kpi"><span>Word count</span><b id="ptWords">{{ pt.words }} words</b></div>
+  <div class="pb-kpi"><span>Tone &amp; audience</span><b>{{ section.settings.tone }} · {{ section.settings.audience }}</b></div>
+  <div class="pb-kpi"><span>Rehearsal timer</span><b id="ptTimerDisp">30s ready</b></div>
+</div>
+
+<div class="pb-offer-box" style="border-left:4px solid var(--primary)">
+  <div class="pb-hook-head">
+    <div class="dash-pills" id="ptPills">
+      <button type="button" class="dash-pill active" data-ver="p30">30-Sec Pitch</button>
+      <button type="button" class="dash-pill" data-ver="p15">15-Sec Hook</button>
+      <button type="button" class="dash-pill" data-ver="bullets">3-Bullet Summary</button>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">
+      <button type="button" class="btn sm" id="ptTimerBtn">Start 30s Timer</button>
+      <a class="btn sm" id="ptMailto" href="#">Open Email Draft</a>
+      <button type="button" class="btn sm primary" id="ptCopyBtn">Copy</button>
+    </div>
+  </div>
+  <textarea id="ptOut" class="pb-inline-edit" rows="4"
+    data-p30="{{ pt.pitch_30s }}"
+    data-p15="{{ pt.hook_15s }}"
+    data-bullets="• Problem: {{ pt.problem }}&#10;• Value: {{ pt.value }}&#10;• Ask: {{ pt.ask }}"
+    data-title="{{ section.title }}">{{ pt.pitch_30s }}</textarea>
+  <div id="ptLive" class="muted" style="font-size:12px;margin-top:6px">Live check: {{ pt.words }} words (~{{ pt.seconds }}s at 150 wpm)</div>
+</div>
+
+<div class="pb-grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">
+  <div class="pb-subcard"><h3>Problem</h3><p style="margin:0;color:var(--text-2)">{{ pt.problem }}</p></div>
+  <div class="pb-subcard"><h3>Value</h3><p style="margin:0;color:var(--text-2)">{{ pt.value }}</p></div>
+  <div class="pb-subcard"><h3>Ask / Next Step</h3><p style="margin:0;color:var(--text-2)">{{ pt.ask }}</p></div>
+</div>
+
+<script>
+(function () {
+  var out = document.getElementById('ptOut');
+  if (!out) return;
+  var tmr = null, left = 30;
+  function autoSize(el) {
+    el.style.height = 'auto';
+    el.style.height = Math.max(el.scrollHeight + 2, 74) + 'px';
+  }
+  function recount() {
+    var w = (out.value || '').trim().split(/\s+/).filter(Boolean).length;
+    var s = w ? Math.max(1, Math.round(w / 2.5)) : 0;
+    var ok = s <= 30;
+    document.getElementById('ptWords').textContent = w + ' words';
+    var ptTime = document.getElementById('ptTime');
+    ptTime.textContent = '~' + s + 's / 30s';
+    ptTime.style.color = ok ? 'var(--success)' : 'var(--warning)';
+    document.getElementById('ptLive').textContent = 'Live check: ' + w + ' words (~' + s + 's at 150 wpm · ' + (ok ? 'Under 30s limit' : 'Over 30s — trim slightly') + ')';
+    var mailto = document.getElementById('ptMailto');
+    if (mailto) mailto.href = 'mailto:?subject=' + encodeURIComponent(out.dataset.title || 'Quick Pitch') + '&body=' + encodeURIComponent(out.value);
+  }
+  document.querySelectorAll('#ptPills .dash-pill').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('#ptPills .dash-pill').forEach(function (x) { x.classList.remove('active'); });
+      b.classList.add('active');
+      out.value = out.dataset[b.dataset.ver] || '';
+      autoSize(out); recount();
+    });
+  });
+  out.addEventListener('input', function () { autoSize(out); recount(); });
+  var copyBtn = document.getElementById('ptCopyBtn');
+  if (copyBtn) copyBtn.addEventListener('click', function () {
+    if (navigator.clipboard) navigator.clipboard.writeText(out.value);
+    var orig = copyBtn.textContent; copyBtn.textContent = 'Copied!';
+    setTimeout(function () { copyBtn.textContent = orig; }, 1300);
+  });
+  var tBtn = document.getElementById('ptTimerBtn'), tDisp = document.getElementById('ptTimerDisp');
+  if (tBtn && tDisp) tBtn.addEventListener('click', function () {
+    if (tmr) { clearInterval(tmr); tmr = null; left = 30; tBtn.textContent = 'Start 30s Timer'; tDisp.textContent = '30s ready'; return; }
+    left = 30; tBtn.textContent = 'Stop Timer'; tDisp.textContent = left + 's';
+    tmr = setInterval(function () {
+      left--;
+      tDisp.textContent = left > 0 ? left + 's' : 'Done (30s)';
+      if (left <= 0) { clearInterval(tmr); tmr = null; tBtn.textContent = 'Reset Timer'; }
+    }, 1000);
+  });
+  autoSize(out); recount();
+})();
+</script>
+{% else %}
+<div class="prose">{{ shown.summary_md|md }}</div>
+{% endif %}
+{% endmacro %}

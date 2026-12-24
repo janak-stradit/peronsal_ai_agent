@@ -24,9 +24,10 @@ log = logging.getLogger("personal_ai.web")
 SETTINGS_FIELDS = ("topics", "language", "country", "max_items", "location_query", "units",
                    "team_name", "members", "week", "focus", "group_by", "products", "source",
                    "radius", "days_ahead", "categories", "keyword",
-                   "company_name", "domain", "advisory_focus")
+                   "company_name", "domain", "target_persona", "advisory_focus",
+                   "source_type", "source_text", "audience", "tone", "target_seconds")
 UC_ICONS = {"news": "news", "weather": "cloud", "team_report": "users", "team_digest": "users",
-            "events": "calendar", "prospect_brief": "search"}
+            "events": "calendar", "prospect_brief": "search", "thirty_sec_pitch": "sparkle"}
 
 
 def schedule_text(section: dict) -> str:
@@ -87,7 +88,11 @@ def form_values(section: dict | None, use_case: str, posted: dict | None = None,
                 "source": s.get("source", ""), "radius": s.get("radius", 10), "days_ahead": s.get("days", 7),
                 "categories": s.get("categories", []), "keyword": s.get("keyword", ""),
                 "company_name": s.get("company_name", ""), "domain": s.get("domain", ""),
+                "target_persona": s.get("target_persona", ""),
                 "advisory_focus": s.get("advisory_focus", ""),
+                "source_type": s.get("source_type", "idea"), "source_text": s.get("source_text", ""),
+                "audience": s.get("audience", "Client CEO / Executive"), "tone": s.get("tone", "Executive & Crisp"),
+                "target_seconds": s.get("target_seconds", 30),
                 "schedule_time": section["schedule_time"].strftime("%H:%M"), "days": list(section["schedule_days"]),
                 "channel": section["channel"], "active": section["active"]}
     d = USE_CASES[use_case].defaults()
@@ -101,8 +106,12 @@ def form_values(section: dict | None, use_case: str, posted: dict | None = None,
                 "group_by": "product", "products": "",
                 "schedule_time": "18:00", "days": [4], "channel": "email", "active": True}
     if use_case == "prospect_brief":
-        return {"title": "", "company_name": "", "domain": "", "advisory_focus": "",
+        return {"title": "", "company_name": "", "domain": "", "target_persona": "", "advisory_focus": "",
                 "schedule_time": "08:00", "days": [0], "channel": "app", "active": True}
+    if use_case == "thirty_sec_pitch":
+        return {"title": "", "source_type": "idea", "source_text": "", "audience": "Client CEO / Executive",
+                "tone": "Executive & Crisp", "target_seconds": 30,
+                "schedule_time": "08:30", "days": [0], "channel": "app", "active": True}
     return {"title": "", "topics": "", "language": d.get("language", "en"), "country": d.get("country", ""),
             "max_items": d.get("max_items", 7), "location_query": "", "units": d.get("units", "metric"),
             "schedule_time": "07:00", "days": list(range(7)), "channel": "app", "active": True}
@@ -151,8 +160,27 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
         return {"structured": True, "words": words, "priorities": bullets("strategy priorities"),
                 "news": news, "pains": bullets("likely pain points"), "offer": offer, "hook": hook}
 
+    def parse_pitch_md(md: str) -> dict:
+        text = md or ""
+        if "## 30-Second Pitch" not in text:
+            return {"structured": False, "pitch_30s": text.strip(), "hook_15s": "", "problem": "", "value": "", "ask": ""}
+        sec_map: dict[str, list[str]] = {}
+        cur = ""
+        for line in text.splitlines():
+            if line.startswith("## "):
+                cur = line[3:].strip().lower()
+                sec_map[cur] = []
+            elif cur:
+                sec_map[cur].append(line)
+        get_txt = lambda k: " ".join(ln.strip() for ln in sec_map.get(k, []) if ln.strip())
+        p30 = get_txt("30-second pitch")
+        words = len(p30.split())
+        return {"structured": True, "pitch_30s": p30, "hook_15s": get_txt("15-second hook"),
+                "problem": get_txt("problem"), "value": get_txt("value"), "ask": get_txt("ask"),
+                "words": words, "seconds": max(1, round(words / 2.5)) if words else 0}
+
     templates.env.globals.update(EVENT_CATEGORIES=EVENT_CATEGORIES, ev_price=event_price, ev_when=event_when,
-                                 parse_prospect_md=parse_prospect_md,
+                                 parse_prospect_md=parse_prospect_md, parse_pitch_md=parse_pitch_md,
                                  team_sources=team_sources, UC_ICONS=UC_ICONS, USE_CASES=USE_CASES, LANGUAGES=LANGUAGES, COUNTRIES=COUNTRIES, DAY_NAMES=DAY_NAMES)
 
     def form_page(request, user, use_case, values, section=None, status=200, error=None):
@@ -175,7 +203,8 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
             _, user = h.require_user(request, conn)
         admin = user["role"] == "admin"
         choices = [uc for uc in USE_CASES.values()
-                   if not (getattr(uc, "admin_only", False) and not admin) and not (getattr(uc, "users_only", False) and admin)]
+                   if not (getattr(uc, "admin_only", False) and not admin) and not (getattr(uc, "users_only", False) and admin)
+                   and acc.user_allows_use_case(user, uc.key)]
         return h.render(request, "section_choose.html", user=user, choices=choices)
 
     @app.get("/sections/new/{use_case}", response_class=HTMLResponse, include_in_schema=False)
@@ -186,7 +215,8 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
             _, user = h.require_user(request, conn)
         uc = USE_CASES[use_case]
         if (getattr(uc, "admin_only", False) and user["role"] != "admin") or \
-                (getattr(uc, "users_only", False) and user["role"] == "admin"):
+                (getattr(uc, "users_only", False) and user["role"] == "admin") or \
+                not acc.user_allows_use_case(user, uc.key):
             raise HTTPException(404, "Unknown use case.")
         vals = form_values(None, use_case)
         if use_case == "prospect_brief" and company:
@@ -202,6 +232,9 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
         uploaded = await read_uploaded_text(form.get("advisory_file"), limit=2000)
         if uploaded:
             form["advisory_focus"] = uploaded
+        pitch_up = await read_uploaded_text(form.get("pitch_file"), limit=8000)
+        if pitch_up:
+            form["source_text"] = pitch_up
         days = (await request.form()).getlist("days")
         form["categories"] = (await request.form()).getlist("categories")
         run_now = "run_now" in form
@@ -250,6 +283,9 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
         uploaded = await read_uploaded_text(form.get("advisory_file"), limit=2000)
         if uploaded:
             form["advisory_focus"] = uploaded
+        pitch_up = await read_uploaded_text(form.get("pitch_file"), limit=8000)
+        if pitch_up:
+            form["source_text"] = pitch_up
         days = (await request.form()).getlist("days")
         form["categories"] = (await request.form()).getlist("categories")
         with tx(request) as conn:
@@ -443,3 +479,123 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
             usage = sec.provider_usage(conn, days=7)
         return h.render(request, "admin_runs.html", user=admin, rows=rows[:50], has_next=len(rows) > 50, page=page,
                         run_status=status, usage=usage)
+
+    @app.post("/admin/runs/kill-switch", include_in_schema=False)
+    async def admin_kill_switch(request: Request):
+        from ..db import execute
+        await h.read_form(request)
+        with tx(request) as conn:
+            _, admin = h.require_admin(request, conn)
+            execute(conn, "UPDATE core.sections SET active = false, next_run_at = NULL, updated_at = now() WHERE active = true")
+            acc.log_activity(conn, "scheduler_kill_switch", user=admin, actor=admin, client=client(request))
+        return h.redirect("/admin/runs?msg=section_paused")
+
+    @app.post("/admin/runs/{run_id}/retry", include_in_schema=False)
+    async def admin_retry_run(request: Request, run_id: str):
+        await h.read_form(request)
+        with tx(request) as conn:
+            _, admin = h.require_admin(request, conn)
+            old = sec.get_run(conn, None, run_id)
+            target = acc.get_user(conn, old["user_id"])
+            if target is None:
+                raise HTTPException(404, "User not found.")
+            new_run = sec.start_run(conn, target, old["section_id"], "manual", client=client(request))
+            acc.log_activity(conn, "admin_run_retry", user=target, actor=admin, client=client(request),
+                             target_type="section", target_id=old["section_id"])
+        launch_run(app, new_run["run_id"])
+        return h.redirect("/admin/runs?msg=section_running")
+
+    @app.post("/admin/users/{user_id}/sections/{section_id}/run", include_in_schema=False)
+    async def admin_user_section_run(request: Request, user_id: str, section_id: str):
+        await h.read_form(request)
+        with tx(request) as conn:
+            _, admin = h.require_admin(request, conn)
+            target = acc.get_user(conn, user_id)
+            if target is None:
+                raise HTTPException(404, "User not found.")
+            run = sec.start_run(conn, target, section_id, "manual", client=client(request))
+            acc.log_activity(conn, "admin_section_run", user=target, actor=admin, client=client(request),
+                             target_type="section", target_id=section_id)
+        launch_run(app, run["run_id"])
+        return h.redirect(f"/admin/users/{user_id}?msg=section_running")
+
+    @app.post("/admin/users/{user_id}/sections/{section_id}/toggle", include_in_schema=False)
+    async def admin_user_section_toggle(request: Request, user_id: str, section_id: str):
+        await h.read_form(request)
+        with tx(request) as conn:
+            _, admin = h.require_admin(request, conn)
+            target = acc.get_user(conn, user_id)
+            if target is None:
+                raise HTTPException(404, "User not found.")
+            section = sec.get_section(conn, target["id"], section_id)
+            sec.update_section(conn, app.state.deps, target, section["id"], {"active": not section["active"]},
+                               client=client(request))
+            acc.log_activity(conn, "admin_section_toggled", user=target, actor=admin, client=client(request),
+                             target_type="section", target_id=section_id)
+        return h.redirect(f"/admin/users/{user_id}?msg={'section_paused' if section['active'] else 'section_resumed'}")
+
+    @app.get("/admin/usage", response_class=HTMLResponse, include_in_schema=False)
+    def admin_usage(request: Request, section_type: str = "", user_id: str = ""):
+        from ..db import query, query_one
+        with tx(request) as conn:
+            _, admin = h.require_admin(request, conn)
+            tot = query_one(conn, """
+                SELECT count(*) AS calls, coalesce(sum(input_tokens),0) AS tokens_in,
+                       coalesce(sum(output_tokens),0) AS tokens_out, coalesce(sum(cost_usd),0) AS cost_usd
+                FROM core.cost_ledger WHERE occurred_at >= date_trunc('month', now())""")
+            by_agent = query(conn, """
+                SELECT agent, model, count(*) AS calls, coalesce(sum(input_tokens),0) AS input_tokens,
+                       coalesce(sum(output_tokens),0) AS output_tokens, coalesce(sum(web_searches),0) AS searches,
+                       coalesce(sum(cost_usd),0) AS usd
+                FROM core.cost_ledger WHERE occurred_at >= date_trunc('month', now())
+                GROUP BY agent, model ORDER BY usd DESC, agent, model""")
+            by_user = query(conn, """
+                SELECT u.id, u.full_name, u.email,
+                       (SELECT count(*) FROM core.sections s WHERE s.user_id = u.id) AS section_count,
+                       count(r.id) AS runs, coalesce(sum(r.tokens_in),0) AS tokens_in,
+                       coalesce(sum(r.tokens_out),0) AS tokens_out, coalesce(sum(r.cost_usd),0) AS usd
+                FROM core.users u
+                LEFT JOIN core.section_runs r ON r.user_id = u.id AND r.started_at >= date_trunc('month', now())
+                GROUP BY u.id, u.full_name, u.email ORDER BY usd DESC, u.email""")
+            by_section = query(conn, """
+                SELECT s.id, s.title, s.use_case, uc.name AS use_case_name, s.user_id, u.email AS user_email,
+                       count(r.id) AS runs, coalesce(sum(r.tokens_in),0) AS tokens_in,
+                       coalesce(sum(r.tokens_out),0) AS tokens_out, coalesce(sum(r.cost_usd),0) AS usd
+                FROM core.sections s
+                JOIN core.use_cases uc ON uc.key = s.use_case
+                JOIN core.users u ON u.id = s.user_id
+                LEFT JOIN core.section_runs r ON r.section_id = s.id AND r.started_at >= date_trunc('month', now())
+                GROUP BY s.id, s.title, s.use_case, uc.name, s.user_id, u.email
+                HAVING count(r.id) > 0
+                ORDER BY uc.name, usd DESC, runs DESC, s.title""")
+            budgets = query(conn, "SELECT agent, monthly_cap_usd FROM core.budgets ORDER BY agent")
+            agent_spend = {r["agent"]: float(r["usd"]) for r in by_agent}
+            # aggregate by agent for budget percentage display
+            agg_agent: dict[str, float] = {}
+            for r in by_agent:
+                agg_agent[r["agent"]] = agg_agent.get(r["agent"], 0.0) + float(r["usd"])
+            global_cap = next((float(b["monthly_cap_usd"]) for b in budgets if b["agent"] == "*"), None)
+            totals = {"calls": tot["calls"], "tokens_in": tot["tokens_in"], "tokens_out": tot["tokens_out"],
+                      "cost_usd": float(tot["cost_usd"])}
+        return h.render(request, "admin_usage.html", user=admin, totals=totals, by_agent=by_agent,
+                        by_section=by_section, by_user=by_user, budgets=budgets, agent_spend=agg_agent,
+                        global_cap=global_cap, filter_section_type=section_type, filter_user_id=user_id)
+
+    @app.post("/admin/usage/budget", include_in_schema=False)
+    async def admin_update_budget(request: Request):
+        from ..db import execute
+        form = await h.read_form(request)
+        agent = (form.get("agent") or "").strip()[:40]
+        try:
+            cap = round(max(0.0, float(form.get("monthly_cap_usd") or 0)), 2)
+        except ValueError:
+            raise HTTPException(400, "Invalid budget amount.") from None
+        with tx(request) as conn:
+            _, admin = h.require_admin(request, conn)
+            if agent:
+                execute(conn, """
+                    INSERT INTO core.budgets (agent, monthly_cap_usd) VALUES (%s, %s)
+                    ON CONFLICT (agent) DO UPDATE SET monthly_cap_usd = EXCLUDED.monthly_cap_usd""", (agent, cap))
+                acc.log_activity(conn, "budget_updated", user=admin, actor=admin, client=client(request),
+                                 details={"agent": agent, "monthly_cap_usd": cap})
+        return h.redirect("/admin/usage?msg=profile_saved")

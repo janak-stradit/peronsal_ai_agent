@@ -12,6 +12,7 @@ ALTER TABLE core.users ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'ac
 ALTER TABLE core.users ADD COLUMN IF NOT EXISTS email_verified_at timestamptz;
 ALTER TABLE core.users ADD COLUMN IF NOT EXISTS last_login_at timestamptz;
 ALTER TABLE core.users ADD COLUMN IF NOT EXISTS advisory_profile text;
+ALTER TABLE core.users ADD COLUMN IF NOT EXISTS allowed_use_cases text[];
 
 -- ---------------------------------------------------------------------
 -- core.auth_tokens: browser sessions + one-time links (password reset, email verification).

@@ -4,6 +4,7 @@
 {% from "_weather.html" import weather_cards %}
 {% from "_events.html" import event_cards %}
 {% from "_prospect.html" import prospect_cards %}
+{% from "_pitch.html" import pitch_cards %}
 {% block title %}{{ section.title }}{% endblock %}
 {% block crumbs %}<a href="/dashboard">Dashboard</a> <span>/</span> <b>{{ section.title }}</b>{% endblock %}
 {% block content %}
@@ -56,6 +57,8 @@
           {{ weather_cards(shown.data, shown.summary_md) }}
         {% elif section.use_case == 'prospect_brief' %}
           {{ prospect_cards(section, shown) }}
+        {% elif section.use_case == 'thirty_sec_pitch' %}
+          {{ pitch_cards(section, shown) }}
         {% elif section.use_case == 'news' %}
           <div class="tldr-box" id="newsTldr" hidden><b>Top Takeaways Today</b><ul id="newsTldrList"></ul></div>
           <div class="dash-pills" id="newsTopicPills" style="margin-bottom:14px"></div>
@@ -216,8 +219,14 @@
         {% elif section.use_case == 'prospect_brief' %}
         <dt>Company</dt><dd>{{ section.settings.company_name }}</dd>
         {% if section.settings.domain %}<dt>Domain</dt><dd>{{ section.settings.domain }}</dd>{% endif %}
+        {% if section.settings.target_persona %}<dt>Persona</dt><dd>{{ section.settings.target_persona }}</dd>{% endif %}
         {% if section.settings.advisory_focus %}<dt>Perspective</dt><dd>{{ section.settings.advisory_focus }}</dd>{% endif %}
         <dt>Target</dt><dd>1 page max (&lt;90s)</dd>
+        {% elif section.use_case == 'thirty_sec_pitch' %}
+        <dt>Input type</dt><dd>{{ section.settings.source_type|capitalize }}</dd>
+        <dt>Audience</dt><dd>{{ section.settings.audience }}</dd>
+        <dt>Tone</dt><dd>{{ section.settings.tone }}</dd>
+        <dt>Max length</dt><dd>{{ section.settings.target_seconds }} seconds</dd>
         {% else %}
         <dt>{{ 'Places' if (section.settings.cities or [])|length > 1 else 'Place' }}</dt><dd>{% for c in section.settings.cities or [{'location': section.settings.location}] %}{{ c.location.name }}{% if not loop.last %}<br>{% endif %}{% endfor %}</dd>
         <dt>Units</dt><dd>{{ 'Metric (°C)' if section.settings.units == 'metric' else 'Imperial (°F)' }}</dd>

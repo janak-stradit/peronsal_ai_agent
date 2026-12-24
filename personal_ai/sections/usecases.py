@@ -687,15 +687,17 @@ class ProspectBriefUseCase:
     max_tokens = 2500
 
     def defaults(self) -> dict:
-        return {"company_name": "", "domain": "", "advisory_focus": "", "max_items": 6}
+        return {"company_name": "", "domain": "", "target_persona": "", "advisory_focus": "", "max_items": 6}
 
     def validate(self, form: dict, previous: dict | None, geocode: Callable) -> dict:
         company = " ".join(str(form.get("company_name") or "").split())[:100]
         if len(company) < 2:
             raise SettingsError("Enter a company name (at least 2 characters).")
         domain = " ".join(str(form.get("domain") or "").split())[:120]
+        persona = " ".join(str(form.get("target_persona") or "").split())[:100]
         focus = " ".join(str(form.get("advisory_focus") or "").split())[:2000]
-        return {"company_name": company, "domain": domain, "advisory_focus": focus, "max_items": 6}
+        return {"company_name": company, "domain": domain, "target_persona": persona,
+                "advisory_focus": focus, "max_items": 6}
 
     def default_title(self, settings: dict) -> str:
         return f"{settings['company_name']} — Prospect Brief"[:120]
@@ -736,12 +738,13 @@ class ProspectBriefUseCase:
                  + (f"\n    {a['summary'][:240]}" if a.get("summary") else "")
                  for i, a in enumerate(arts)]
         domain = f" ({settings['domain']})" if settings.get("domain") else ""
+        persona = f" Target persona: {settings['target_persona']}." if settings.get("target_persona") else ""
         focus = (settings.get("advisory_focus") or reader.get("advisory_profile")
                  or "technology, data/AI operations, and WealthTech/FinTech advisory")
         system = ("You write a crisp, executive 1-page prospect intel brief. Less is better: keep the entire output "
                   "concise and scannable. Ground every factual claim in the numbered articles; tag any strategic "
                   "inference not directly stated in the articles as [unverified]. Never invent URLs.")
-        user = (f"Reader: {reader['full_name']}. Advisory perspective: {focus}.\n"
+        user = (f"Reader: {reader['full_name']}. Advisory perspective: {focus}.{persona}\n"
                 f"Target company: {settings['company_name']}{domain}.\n\n"
                 f"Return JSON with:\n"
                 f"- strategy_priorities: 2-3 short bullets (max 18 words each).\n"
@@ -798,3 +801,117 @@ class ProspectBriefUseCase:
 
 
 USE_CASES[ProspectBriefUseCase.key] = ProspectBriefUseCase()
+
+
+# ============================================================================ thirty_sec_pitch
+
+PITCH_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "pitch_30s": {"type": "string"},
+        "hook_15s": {"type": "string"},
+        "problem": {"type": "string"},
+        "value": {"type": "string"},
+        "ask": {"type": "string"},
+    },
+    "required": ["pitch_30s", "hook_15s", "problem", "value", "ask"],
+    "additionalProperties": False,
+}
+
+
+class ThirtySecPitchUseCase:
+    """Turn any deck, email, or idea into an elevator pitch of 30 seconds or less."""
+    key, name, kind = "thirty_sec_pitch", "Say it in 30 seconds", "pitch"
+    description = "Turns any deck, email or idea into an elevator pitch of 30 seconds or less."
+    output_schema = PITCH_SCHEMA
+    max_tokens = 1200
+
+    def defaults(self) -> dict:
+        return {"source_type": "idea", "source_text": "", "audience": "Client CEO / Executive",
+                "tone": "Executive & Crisp", "target_seconds": 30}
+
+    def validate(self, form: dict, previous: dict | None, geocode: Callable) -> dict:
+        text = str(form.get("source_text") or "").strip()[:8000]
+        if len(text) < 15:
+            raise SettingsError("Paste at least a short paragraph (15+ characters) or upload a file.")
+        src_type = form.get("source_type") or "idea"
+        if src_type not in ("deck", "email", "idea"):
+            src_type = "idea"
+        audience = " ".join(str(form.get("audience") or "Client CEO / Executive").split())[:80]
+        tone = " ".join(str(form.get("tone") or "Executive & Crisp").split())[:60]
+        try:
+            sec = int(form.get("target_seconds") or 30)
+        except (TypeError, ValueError):
+            sec = 30
+        sec = 15 if sec <= 15 else 30
+        return {"source_type": src_type, "source_text": text, "audience": audience, "tone": tone, "target_seconds": sec}
+
+    def default_title(self, settings: dict) -> str:
+        words = settings.get("source_text", "").split()[:6]
+        snippet = " ".join(words)
+        return (f"30s Pitch: {snippet}" if snippet else "Say it in 30 seconds")[:120]
+
+    def describe(self, settings: dict) -> str:
+        kind_lbl = {"deck": "Deck", "email": "Email", "idea": "Idea"}.get(settings.get("source_type", "idea"), "Idea")
+        return f"{kind_lbl} · {settings.get('audience', 'Executive')} · {settings.get('target_seconds', 30)}s"
+
+    def request(self, settings: dict) -> dict:
+        return {"source_type": settings.get("source_type", "idea")}
+
+    def collect(self, conn, section: dict, owner: dict, deps=None):
+        from .gateway import FetchResult
+        s = section["settings"]
+        return FetchResult("local", "Source text", {"source_text": s.get("source_text", ""),
+                                                    "source_type": s.get("source_type", "idea")}, False, [])
+
+    def items_count(self, data: dict) -> int:
+        return 1 if data.get("source_text") else 0
+
+    def render(self, settings: dict, data: dict) -> str:
+        words = (data.get("source_text") or settings.get("source_text") or "").split()[:70]
+        return "## 30-Second Pitch\n" + " ".join(words) + ("\n" if words else "")
+
+    def llm_prompt(self, settings: dict, data: dict, reader: dict) -> tuple[str, str] | None:
+        text = (data.get("source_text") or settings.get("source_text") or "").strip()
+        if not text:
+            return None
+        sec = settings.get("target_seconds", 30)
+        max_w = 35 if sec <= 15 else 72
+        system = ("You distill decks, emails, and ideas into crisp, spoken elevator pitches. Never exceed the word "
+                  "limit. Sound natural when spoken aloud—no jargon or filler.")
+        user = (f"Reader: {reader['full_name']}. Input type: {settings.get('source_type', 'idea')}.\n"
+                f"Audience: {settings.get('audience', 'Client CEO')}. Tone: {settings.get('tone', 'Executive & Crisp')}.\n"
+                f"Return JSON with:\n"
+                f"- pitch_30s: spoken elevator pitch strictly <= {max_w} words (~{sec}s at 150 wpm).\n"
+                f"- hook_15s: ultra-short hallway hook strictly <= 32 words.\n"
+                f"- problem: core problem in <= 16 words.\n"
+                f"- value: core value/differentiator in <= 18 words.\n"
+                f"- ask: clear next step / ask in <= 14 words.\n\n"
+                f"Source content:\n{text[:6000]}")
+        return system, user
+
+    def finish(self, llm_text: str, settings: dict, data: dict) -> tuple[str, int]:
+        import json
+        text = llm_text.strip()
+        if text.startswith("```"):
+            text = re.sub(r"^```\w*\s*|\s*```$", "", text)
+        try:
+            parsed = json.loads(text)
+            p30 = _plain(parsed["pitch_30s"], 600)
+            p15 = _plain(parsed["hook_15s"], 300)
+            prob = _plain(parsed["problem"], 200)
+            val = _plain(parsed["value"], 200)
+            ask = _plain(parsed["ask"], 200)
+        except (ValueError, KeyError, TypeError):
+            raise ValueError("pitch output was not in the expected format") from None
+        out = [
+            "## 30-Second Pitch", p30, "",
+            "## 15-Second Hook", p15, "",
+            "## Problem", prob, "",
+            "## Value", val, "",
+            "## Ask", ask, "",
+        ]
+        return "\n".join(out).strip() + "\n", 0
+
+
+USE_CASES[ThirtySecPitchUseCase.key] = ThirtySecPitchUseCase()

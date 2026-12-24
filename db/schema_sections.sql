@@ -114,3 +114,9 @@ INSERT INTO core.use_cases (key, name, description, sort_order) VALUES
   ('prospect_brief', 'Prospect intel brief',
    'One-page brief in under 90 seconds: strategy priorities, recent news, pain points, offer and first-line hook.', 15)
 ON CONFLICT (key) DO NOTHING;
+
+-- Say it in 30 seconds (Phase 1): turns any deck, email or idea into an elevator pitch <= 30s.
+INSERT INTO core.use_cases (key, name, description, sort_order) VALUES
+  ('thirty_sec_pitch', 'Say it in 30 seconds',
+   'Turns any deck, email or idea into an elevator pitch of 30 seconds or less.', 18)
+ON CONFLICT (key) DO NOTHING;

@@ -106,12 +106,39 @@
 <div class="card flush">
   <div class="card-head"><div><h2>Sections</h2><p>What this user has set up.</p></div></div>
   <div class="table-wrap"><table>
-    <thead><tr><th>Section</th><th>Type</th><th>Schedule</th><th>Last run</th><th>Next run</th></tr></thead>
+    <thead><tr><th>Section</th><th>Type</th><th>Schedule</th><th>Last run</th><th>Next run</th><th>Actions</th></tr></thead>
     <tbody>{% for s in sections %}<tr><td><b style="font-weight:600;color:var(--text)">{{ s.title }}</b><br><span class="subtle">{{ s.description }}</span></td>
       <td>{{ s.use_case_name }}</td><td>{% if s.active %}{{ s|schedule }}{% else %}<span class="badge">Paused</span>{% endif %}</td>
-      <td>{{ s.run_status or 'never' }}</td><td class="nowrap">{{ s.next_run_at|dt if s.next_run_at else '-' }}</td></tr>
-    {% else %}<tr><td colspan="5" class="empty">No sections yet.</td></tr>{% endfor %}</tbody></table></div>
+      <td>{{ s.run_status or 'never' }}</td><td class="nowrap">{{ s.next_run_at|dt if s.next_run_at else '-' }}</td>
+      <td class="nowrap">
+        <div class="row-actions">
+          <form method="post" action="/admin/users/{{ target.id }}/sections/{{ s.id }}/run" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm">Force run</button></form>
+          <form method="post" action="/admin/users/{{ target.id }}/sections/{{ s.id }}/toggle" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm">{{ 'Pause' if s.active else 'Resume' }}</button></form>
+        </div>
+      </td></tr>
+    {% else %}<tr><td colspan="6" class="empty">No sections yet.</td></tr>{% endfor %}</tbody></table></div>
 </div>
+{% if target.role != 'admin' %}
+<form method="post" action="/admin/users/{{ target.id }}/use-cases" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="card-head" style="flex-wrap:wrap">
+    <div><h2>Assigned sections (Access control)</h2><p>Choose which sections this user can see and create.</p></div>
+    <div class="row-actions">
+      <button type="button" class="btn sm" onclick="document.querySelectorAll('#permGrid input').forEach(c=>c.checked=true)">Select all</button>
+      <button type="button" class="btn sm" onclick="document.querySelectorAll('#permGrid input').forEach(c=>c.checked=false)">Clear</button>
+    </div>
+  </div>
+  <div class="card-body">
+    <div class="chk-grid" id="permGrid">
+      {% for uc in USE_CASES.values() if not uc.admin_only %}
+      {% set checked = (target.allowed_use_cases is none) or (uc.key in target.allowed_use_cases) %}
+      <label class="chk-card"><input type="checkbox" name="use_cases" value="{{ uc.key }}" {% if checked %}checked{% endif %}><div><b>{{ uc.name }}</b><small>{{ uc.description }}</small></div></label>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="card-foot spread"><span class="hint">Unchecked sections are hidden on /sections/new and blocked on /api/v1/sections.</span><button class="btn primary">Save allowed sections</button></div>
+</form>
+{% endif %}
 <div class="card flush">
   <div class="card-head"><div><h2>Recent activity</h2><p>The latest 50 events for this user.</p></div><a class="btn sm" href="/admin/activity?user_id={{ target.id }}">Full log</a></div>
   {% set show_user = true %}

@@ -26,34 +26,30 @@
   <div class="kpi"><span class="label">Delivered</span><span class="value" style="color:var(--success)">{{ ok_cnt }}</span></div>
   <div class="kpi {{ 'alert' if fail_cnt }}"><span class="label">Needs attention</span><span class="value">{{ fail_cnt }} Failed</span></div>
 </div>
-<div class="dash-toolbar" id="dashToolbar" style="flex-direction:column;align-items:stretch">
-  <div class="dash-toolbar-row">
-    <div class="dash-pills" id="dashPills">
-      <button type="button" class="dash-pill active" data-cat="all">All ({{ sections|length }})</button>
-      {% for uc_key, uc in USE_CASES.items() %}
-        {% set cnt = sections|selectattr('use_case', 'equalto', uc_key)|list|length %}
-        {% if cnt %}
-        <button type="button" class="dash-pill" data-cat="{{ uc_key }}">{{ uc.name }} ({{ cnt }})</button>
-        {% endif %}
-      {% endfor %}
-    </div>
-    <span id="dashMatchCount" class="muted" style="font-size:12.5px"></span>
+<div class="dash-toolbar" id="dashToolbar">
+  <div class="dash-pills" id="dashPills">
+    <button type="button" class="dash-pill active" data-cat="all">All ({{ sections|length }})</button>
+    {% for uc_key, uc in USE_CASES.items() %}
+      {% set cnt = sections|selectattr('use_case', 'equalto', uc_key)|list|length %}
+      {% if cnt %}
+      <button type="button" class="dash-pill" data-cat="{{ uc_key }}">{{ uc.name }} ({{ cnt }})</button>
+      {% endif %}
+    {% endfor %}
   </div>
-  <div class="dash-toolbar-row">
-    <div class="dash-controls">
-      <input type="search" class="dash-search" id="dashSearch" placeholder="Search sections…">
-      <select class="dash-select" id="dashStatus">
-        <option value="all">All statuses</option>
-        <option value="ok">Delivered</option>
-        <option value="failed">Failed</option>
-        <option value="paused">Paused</option>
-      </select>
-      <select class="dash-select" id="dashSort">
-        <option value="pinned">Sort: Pinned first</option>
-        <option value="az">Sort: Name (A–Z)</option>
-        <option value="cat">Sort: Category</option>
-      </select>
-    </div>
+  <div class="dash-controls">
+    <span id="dashMatchCount" class="muted" style="font-size:12.5px"></span>
+    <input type="search" class="dash-search" id="dashSearch" placeholder="Search sections…">
+    <select class="dash-select" id="dashStatus">
+      <option value="all">All statuses</option>
+      <option value="ok">Delivered</option>
+      <option value="failed">Failed</option>
+      <option value="paused">Paused</option>
+    </select>
+    <select class="dash-select" id="dashSort">
+      <option value="pinned">Sort: Pinned first</option>
+      <option value="az">Sort: Name (A–Z)</option>
+      <option value="cat">Sort: Category</option>
+    </select>
   </div>
 </div>
 <div id="dashSections">
@@ -77,6 +73,12 @@
           <div class="pb-box-label" style="margin-bottom:6px">First-Line Hook</div>
           <div class="pb-hook-box" style="padding:10px 12px"><div class="pb-hook-text" style="font-size:13px">{{ pb.hook }}</div></div>
         {% else %}<div class="prose clamp">{{ s.run_summary|md }}</div>{% endif %}
+      {% elif s.run_status in ('succeeded', 'partial') and s.use_case == 'thirty_sec_pitch' %}
+        {% set pt = parse_pitch_md(s.run_summary) %}
+        {% if pt.structured and pt.pitch_30s %}
+          <div class="pb-box-label" style="margin-bottom:6px">30-Second Pitch (~{{ pt.seconds }}s)</div>
+          <div class="pb-hook-box" style="padding:10px 12px"><div class="pb-hook-text" style="font-size:13px">{{ pt.pitch_30s }}</div></div>
+        {% else %}<div class="prose clamp">{{ s.run_summary|md }}</div>{% endif %}
       {% elif s.run_status in ('succeeded', 'partial') %}<div class="prose">{{ s.run_summary|md }}</div>
       {% elif s.run_status == 'running' %}<p class="muted"><span class="spinner"></span> Gathering your {{ s.use_case_name|lower }}…</p>
       {% elif s.run_status == 'failed' %}<p class="danger-text">The last run failed: {{ s.run_error }}</p>
@@ -97,6 +99,10 @@
         {% if s.use_case == 'prospect_brief' and s.run_status in ('succeeded', 'partial') %}
           {% set pb_btn = parse_prospect_md(s.run_summary) %}
           {% if pb_btn.hook %}<button type="button" class="btn sm primary dash-copy-hook" data-hook="{{ pb_btn.hook }}">Copy Hook</button>{% endif %}
+        {% endif %}
+        {% if s.use_case == 'thirty_sec_pitch' and s.run_status in ('succeeded', 'partial') %}
+          {% set pt_btn = parse_pitch_md(s.run_summary) %}
+          {% if pt_btn.pitch_30s %}<button type="button" class="btn sm primary dash-copy-hook" data-hook="{{ pt_btn.pitch_30s }}">Copy Pitch</button>{% endif %}
         {% endif %}
         <a class="btn sm" href="/sections/{{ s.id }}">Open</a>
       </div>
