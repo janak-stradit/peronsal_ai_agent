@@ -14,7 +14,7 @@ from ..db import as_json, execute, query, query_one
 from .security import DUMMY_HASH, hash_password, new_token, token_hash, verify_password
 
 USER_COLS = ("id, full_name, email, timezone, role, status, email_verified_at, last_login_at, "
-             "advisory_profile, created_at, updated_at, password_hash IS NOT NULL AS has_password")
+             "advisory_profile, allowed_use_cases, created_at, updated_at, password_hash IS NOT NULL AS has_password")
 
 # Login throttling: failures inside the window that lock further attempts.
 LOGIN_WINDOW = timedelta(minutes=15)
@@ -108,8 +108,11 @@ def list_activity(conn, *, limit: int = ACTIVITY_PAGE, offset: int = 0, **filter
     where, params = activity_filters(**filters)
     return query(conn, f"""
         SELECT a.id, a.occurred_at, a.user_id, a.user_email, a.actor_id, a.actor_email, a.action, a.result,
-               a.target_type, a.target_id, a.ip, a.user_agent, a.details
-        FROM core.activity_log a WHERE {where}
+               a.target_type, a.target_id, a.ip, a.user_agent, a.details,
+               sr.cost_usd AS run_cost_usd, sr.tokens_in AS run_tokens_in, sr.tokens_out AS run_tokens_out
+        FROM core.activity_log a
+        LEFT JOIN core.section_runs sr ON (a.details ? 'run_id') AND sr.id::text = (a.details->>'run_id')
+        WHERE {where}
         ORDER BY a.occurred_at DESC, a.id DESC LIMIT %s OFFSET %s""", params + [limit, offset])
 
 
@@ -164,6 +167,18 @@ def update_profile(conn, user_id, *, full_name: str, timezone_name: str) -> None
 def set_advisory_profile(conn, user_id, advisory_profile: str) -> None:
     execute(conn, "UPDATE core.users SET advisory_profile = %s, updated_at = now() WHERE id = %s",
             (advisory_profile or None, user_id))
+
+
+def set_allowed_use_cases(conn, user_id, keys: list[str] | None) -> None:
+    execute(conn, "UPDATE core.users SET allowed_use_cases = %s, updated_at = now() WHERE id = %s",
+            (keys, user_id))
+
+
+def user_allows_use_case(user: dict, key: str) -> bool:
+    if user.get("role") == "admin":
+        return True
+    allowed = user.get("allowed_use_cases")
+    return True if allowed is None else key in allowed
 
 
 def set_role(conn, user_id, role: str) -> None:

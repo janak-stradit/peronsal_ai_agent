@@ -22,6 +22,8 @@ PRICES = {
     "claude-opus-5-5":   {"in": 4.00, "out": 20.00, "cache_write": 5.00,  "cache_read": 0.20},
     "claude-sonnet-5-5": {"in": 2.00, "out": 10.00, "cache_write": 2.50,  "cache_read": 0.10},
     "claude-haiku-5-5":  {"in": 0.10, "out": 0.50,  "cache_write": 0.125, "cache_read": 0.01},
+    # ZeRouter published rate for gpt-5.6-terra; overridden if ZEROUTER_PRICE_IN / OUT are set.
+    "gpt-5.6-terra":     {"in": 0.15, "out": 0.90,  "cache_write": 0.15,  "cache_read": 0.015},
 }
 WEB_SEARCH_USD = 0.01  # $10 per 1,000 searches
 MAX_PAUSE_RESUMES = 5

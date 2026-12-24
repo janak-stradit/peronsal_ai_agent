@@ -455,6 +455,14 @@ def create_app(settings: Settings | None = None, *, connect_fn=None, send_mail_f
                     acc.log_activity(conn, "email_verified", user=target, actor=admin, client=client(request),
                                      target_type="user", target_id=target["id"], details={"by": "admin"})
                 msg = "email_confirmed"
+            elif action == "use-cases":
+                from ..sections.usecases import USE_CASES
+                raw_keys = (await request.form()).getlist("use_cases")
+                keys = [k for k in raw_keys if k in USE_CASES]
+                acc.set_allowed_use_cases(conn, target["id"], keys)
+                acc.log_activity(conn, "user_sections_updated", user=target, actor=admin, client=client(request),
+                                 target_type="user", target_id=target["id"], details={"allowed": keys})
+                msg = "profile_saved"
             elif action == "delete":
                 svc.admin_delete_user(c, admin, target, form.get("confirm_email", ""))
                 return redirect("/admin/users?msg=deleted")
