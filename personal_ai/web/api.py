@@ -52,6 +52,7 @@ class TokenOut(BaseModel):
 class LoginIn(BaseModel):
     email: str
     password: str
+    code: str | None = None  # needed when two-step sign-in is on
 
 
 class SignupIn(BaseModel):
@@ -194,7 +195,7 @@ def _commit(auth: Auth) -> None:
 def login(body: LoginIn, request: Request):
     with tx(request) as conn:
         try:
-            user, raw = svc.login(ctx(request, conn), body.email, body.password)
+            user, raw = svc.login(ctx(request, conn), body.email, body.password, body.code)
         except svc.ServiceError:
             conn.commit()  # keep the failed-attempt log entry
             raise

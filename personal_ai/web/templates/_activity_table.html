@@ -14,7 +14,7 @@
       <td>{% if a.user_id %}<a href="/admin/users/{{ a.user_id }}">{{ a.user_email }}</a>{% else %}<span class="muted">{{ a.user_email or '-' }}</span>{% endif %}</td>
       <td>{% if a.actor_email and a.actor_email != a.user_email %}{{ a.actor_email }}{% else %}<span class="subtle">self</span>{% endif %}</td>
       {% endif %}
-      <td><b style="font-weight:600;color:var(--text)">{{ a.action|action_label }}</b><br><span class="subtle" style="font-size:12px">{{ a.action }}</span></td>
+      <td><b style="font-weight:600;color:var(--text)">{{ a.action|action_label }}</b><br><span class="subtle" style="font-size:14px">{{ a.action }}</span></td>
       <td>{% if a.result == 'failure' %}<span class="badge dot bad">Failed</span>{% else %}<span class="badge dot ok">Success</span>{% endif %}</td>
       <td class="nowrap">{{ a.ip or '-' }}</td>
       <td><div class="details">{% if a.details %}{% for k, v in a.details.items() %}<span>{{ k }}: {{ v }}</span>{% endfor %}{% endif %}</div></td>

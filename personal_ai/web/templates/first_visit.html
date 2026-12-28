@@ -1,0 +1,31 @@
+{% extends "app_base.html" %}
+{% from "_assistant.html" import face %}
+{% block title %}Welcome{% endblock %}
+{% block content %}
+<script src="/static/places.js" defer></script>
+<div class="narrow">
+  <section class="hello">
+    {{ face(148) }}
+    <div><h1>Hi {{ user.full_name.split()[0] }}. What should I take care of for you?</h1>
+    <p class="lead">Pick as many as you like. I'll do them on a schedule and put the results on one page.</p></div>
+  </section>
+  {% if starters %}
+  <form method="post" action="/welcome">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="starters">
+      {% for s in starters %}
+      <div class="starter">
+        <label class="starter-pick"><input type="checkbox" name="pick" value="{{ s.key }}" {% if s.key in (v.pick or []) %}checked{% endif %}><span><b>{{ s.name }}</b><span>{{ s.example }}</span></span></label>
+        <div class="starter-field"><label for="f-{{ s.key }}">{{ s.label }}</label>
+          {% if s.long %}<textarea id="f-{{ s.key }}" name="{{ s.key }}" rows="5" maxlength="8000">{{ v[s.key] }}</textarea>
+          {% else %}<input id="f-{{ s.key }}" name="{{ s.key }}" value="{{ v[s.key] }}" maxlength="300" placeholder="{{ s.placeholder }}"{% if s.place %} data-place{% endif %}>{% endif %}
+          {% if errors[s.key] %}<p class="field-error" role="alert">{{ errors[s.key] }}</p>{% endif %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="starter-go"><button class="btn-main big">Set these up</button><span>You can pause or change anything later. <a href="/sections/new">See everything I can do</a>.</span></div>
+  </form>
+  {% else %}<p class="lead"><a href="/sections/new">See what I can do for you</a>.</p>{% endif %}
+</div>
+{% endblock %}

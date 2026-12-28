@@ -1,0 +1,17 @@
+{% extends "app_base.html" %}
+{% block title %}Meetings{% endblock %}
+{% set v = v or {} %}
+{% block content %}
+<div class="narrow">
+<div class="page-head"><div><h1>Meetings</h1><p>Give me a transcript. I'll show who talked how much, and what was promised.</p></div></div>
+<details class="card fold" {% if not rows or error %}open{% endif %}><summary>Add a meeting</summary><form method="post" action="/desk/meetings" enctype="multipart/form-data" class="card-body form"><input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="grid grid-2"><label class="field"><span>What was it?</span><input name="title" required maxlength="200" value="{{ v.title }}"></label><label class="field"><span>When?</span><input type="date" name="held_on" required max="{{ this_day }}" value="{{ v.held_on or this_day }}"></label></div>
+<div class="grid grid-2"><label class="field"><span>Your name in the transcript</span><input name="my_name" required maxlength="80" value="{{ v.my_name or user.full_name.split(' ')[0] }}"></label>{% include "_space_field.html" %}</div>
+<label class="field"><span>Transcript file</span><input type="file" name="file" accept=".vtt,.txt,.srt,text/vtt,text/plain"><small>From Zoom or Teams (.vtt), or a text file.</small></label>
+<label class="field"><span>Or paste it</span><textarea name="text" rows="6" maxlength="200000" placeholder="Dana: Thanks for joining.&#10;Omar: Happy to.">{{ v.text }}</textarea></label>
+<label class="tick"><input type="checkbox" name="consent" required> Everyone in the meeting agreed to being recorded</label>
+<small>I delete the transcript after 90 days and keep only the results.</small><div><button class="btn-main">Add it</button></div></form></details>
+{% if rows %}<ul class="plain-list">{% for m in rows %}<li><span><a href="/desk/meetings/{{ m.id }}"><b>{{ m.title }}</b></a><br>{{ space_names[m.space_id|string] }}</span><span>{{ day_name(m.held_on)|upfirst }}</span></li>{% endfor %}</ul>{% endif %}
+{% if objections %}<section id="objections"><h2>Objections you've heard</h2><ul class="needs">{% for o in objections %}{% include "_objection.html" %}{% endfor %}</ul></section>{% endif %}
+</div>
+{% endblock %}

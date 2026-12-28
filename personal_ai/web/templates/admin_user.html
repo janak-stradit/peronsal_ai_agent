@@ -1,9 +1,9 @@
-{% extends "base.html" %}
+{% extends "app_base.html" %}
 {% from "_icons.html" import icon %}
+{% from "_run_status.html" import run_badge %}
 {% block title %}{{ target.full_name }}{% endblock %}
-{% block crumbs %}Administration <span>/</span> <a href="/admin/users">Users</a> <span>/</span> <b>{{ target.full_name }}</b>{% endblock %}
 {% block content %}
-<a class="back" href="/admin/users">{{ icon("arrow-left") }}Back to users</a>
+<a class="back" href="/admin/users">{{ icon("arrow-left") }}Back to people</a>
 <div class="page-head">
   <div class="profile-head">
     <span class="avatar lg">{{ target.full_name|initials }}</span>
@@ -104,25 +104,25 @@
   </div>
 </div>
 <div class="card flush">
-  <div class="card-head"><div><h2>Sections</h2><p>What this user has set up.</p></div></div>
+  <div class="card-head"><div><h2>Routines</h2><p>What this person has set up.</p></div></div>
   <div class="table-wrap"><table>
-    <thead><tr><th>Section</th><th>Type</th><th>Schedule</th><th>Last run</th><th>Next run</th><th>Actions</th></tr></thead>
+    <thead><tr><th>Routine</th><th>Kind</th><th>Schedule</th><th>Last run</th><th>Next run</th><th>Actions</th></tr></thead>
     <tbody>{% for s in sections %}<tr><td><b style="font-weight:600;color:var(--text)">{{ s.title }}</b><br><span class="subtle">{{ s.description }}</span></td>
-      <td>{{ s.use_case_name }}</td><td>{% if s.active %}{{ s|schedule }}{% else %}<span class="badge">Paused</span>{% endif %}</td>
-      <td>{{ s.run_status or 'never' }}</td><td class="nowrap">{{ s.next_run_at|dt if s.next_run_at else '-' }}</td>
+      <td>{{ s.use_case_name }}</td><td>{% if s.active %}{{ s|schedule(friendly=true) }}{% else %}<span class="badge">Switched off</span>{% endif %}</td>
+      <td>{{ run_badge(s.run_status) }}</td><td class="nowrap">{{ s.next_run_at|dt if s.next_run_at else '-' }}</td>
       <td class="nowrap">
         <div class="row-actions">
-          <form method="post" action="/admin/users/{{ target.id }}/sections/{{ s.id }}/run" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm">Force run</button></form>
-          <form method="post" action="/admin/users/{{ target.id }}/sections/{{ s.id }}/toggle" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm">{{ 'Pause' if s.active else 'Resume' }}</button></form>
+          <form method="post" action="/admin/users/{{ target.id }}/sections/{{ s.id }}/run" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm">Run now</button></form>
+          <form method="post" action="/admin/users/{{ target.id }}/sections/{{ s.id }}/toggle" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm">{{ 'Switch off' if s.active else 'Switch on' }}</button></form>
         </div>
       </td></tr>
-    {% else %}<tr><td colspan="6" class="empty">No sections yet.</td></tr>{% endfor %}</tbody></table></div>
+    {% else %}<tr><td colspan="6" class="empty">No routines yet.</td></tr>{% endfor %}</tbody></table></div>
 </div>
 {% if target.role != 'admin' %}
 <form method="post" action="/admin/users/{{ target.id }}/use-cases" class="card">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <div class="card-head" style="flex-wrap:wrap">
-    <div><h2>Assigned sections (Access control)</h2><p>Choose which sections this user can see and create.</p></div>
+    <div><h2>What this person can use</h2><p>Tick the kinds of routine they can see and add.</p></div>
     <div class="row-actions">
       <button type="button" class="btn sm" onclick="document.querySelectorAll('#permGrid input').forEach(c=>c.checked=true)">Select all</button>
       <button type="button" class="btn sm" onclick="document.querySelectorAll('#permGrid input').forEach(c=>c.checked=false)">Clear</button>
@@ -136,7 +136,7 @@
       {% endfor %}
     </div>
   </div>
-  <div class="card-foot spread"><span class="hint">Unchecked sections are hidden on /sections/new and blocked on /api/v1/sections.</span><button class="btn primary">Save allowed sections</button></div>
+  <div class="card-foot spread"><span class="hint">Anything unticked is hidden, and blocked in the API too.</span><button class="btn primary">Save</button></div>
 </form>
 {% endif %}
 <div class="card flush">

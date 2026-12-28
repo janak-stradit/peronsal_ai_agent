@@ -1,0 +1,15 @@
+{% extends "app_base.html" %}
+{% block title %}Status{% endblock %}
+{% block content %}
+<div class="narrow">
+<div class="page-head"><div><h1>{% if s.stopped %}Everything is stopped{% elif s.failed %}{{ s.failed|length }} routine{{ 's' if s.failed|length > 1 }} had a problem{% else %}All is well{% endif %}</h1>
+<p>{% if needs %}<a href="/desk">{{ needs }} thing{{ 's need' if needs > 1 else ' needs' }} you</a>{% else %}Nothing needs you.{% endif %}</p></div></div>
+{% if s.failed %}<section class="trouble"><h2>Problems</h2>{% for f in s.failed %}<p><b><a href="/sections/{{ f.id }}">{{ f.title }}</a></b> didn't work. {% if f.retry_at %}I'll try again {{ f.retry_at|dt }}.{% elif f.retry_count %}I tried {{ f.retry_count + 1 }} times.{% endif %}</p>{% if f.run_error %}<details class="fold"><summary>Technical detail</summary><p>{{ f.run_error }}</p></details>{% endif %}{% endfor %}</section>{% endif %}
+{% if approvals %}<section><h2>Waiting for your approval</h2><ul class="needs">{% for a in approvals %}<li class="need"><div class="need-text"><b>{{ a.title }}</b><span>{{ a.source }}</span></div><div class="need-do"><a class="btn-main" href="{{ a.url }}">Open</a></div></li>{% endfor %}</ul></section>{% endif %}
+<section><h2>Coming up</h2>{% if s.stopped %}<p>Nothing runs until an admin starts everything again.</p>{% elif s.coming %}<ul class="plain-list">{% for c in s.coming %}<li><a href="/sections/{{ c.id }}">{{ c.title }}</a><span>{{ c.next_run_at|dt }}</span></li>{% endfor %}</ul>{% else %}<p>Nothing is scheduled.</p>{% endif %}</section>
+<section><h2>Done today</h2>{% if s.done %}<ul class="plain-list">{% for r in s.done %}<li><a href="/sections/{{ r.section_id }}">{{ r.title }}</a><span>{{ r.finished_at|dt }}</span></li>{% endfor %}</ul>{% else %}<p>Nothing yet today.</p>{% endif %}</section>
+<section><h2>Connections</h2><ul class="plain-list">{% for name, state, words in s.links %}<li><b>{{ name }}</b><span>{{ "Last used " ~ words.at|dt if words is mapping else words }}</span><span class="badge {{ state }}">{{ {"ok": "Working", "warn": "Check", "bad": "Problem"}[state] }}</span></li>{% endfor %}</ul></section>
+<section><h2>AI cost this month</h2>{% if s.cost %}<ul class="plain-list">{% for c in s.cost %}<li><span>{{ c.title }}, {{ c.runs }} run{{ 's' if c.runs != 1 }}</span><b>${{ "%.2f"|format(c.usd) }}</b></li>{% endfor %}</ul>{% else %}<p>Your routines have cost nothing yet.</p>{% endif %}
+{% if s.total %}<p>For everyone together: ${{ "%.2f"|format(s.total.usd) }}{% if s.total.cap %} of ${{ "%.0f"|format(s.total.cap) }}{% endif %}. This includes talking and drafting.</p>{% endif %}</section>
+</div>
+{% endblock %}

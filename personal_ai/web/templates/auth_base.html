@@ -1,56 +1,33 @@
+{# Signed-out pages: what the assistant says on one side, the form on the other. #}
 {% from "_icons.html" import icon %}
+{% from "_assistant.html" import face %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>{% block title %}Personal AI{% endblock %} · Personal AI</title>
   <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/today.css">
+  {% include "_pwa_head.html" %}
+  <script src="/static/app.js" defer></script>
 </head>
-<body>
-<div class="auth">
-  <section class="auth-brand">
-    <a class="logo" href="/"><span class="logo-mark">{{ icon("sparkle") }}</span>Personal AI</a>
-    <div>
-      <h2>Your daily briefing, written for you.</h2>
-      <p class="lead">News, weather, markets and the topics you follow, gathered and summarised by your personal AI agent.</p>
-      <ul class="auth-points">
-        <li>{{ icon("news") }}Pick the topics and sources for each section</li>
-        <li>{{ icon("clock") }}Delivered on your schedule, in your time zone</li>
-        <li>{{ icon("shield") }}Every sign-in and change is logged and auditable</li>
-      </ul>
-    </div>
-    <div class="foot">© Personal AI</div>
-  </section>
-  <section class="auth-panel">
-    <div class="auth-box">
-      {% if msg %}<div class="alert ok" role="status">{{ icon("check-circle") }}<div class="grow">{{ msg }}</div></div>{% endif %}
-      {% if error %}<div class="alert bad" role="alert">{{ icon("alert") }}<div class="grow">{{ error }}</div></div>{% endif %}
-      {% block content %}{% endblock %}
+<body class="app">
+<header class="app-head"><a class="app-name" href="/">Personal AI</a></header>
+<main class="auth">
+  <section class="auth-hello">
+    {{ face(250) }}
+    <p class="auth-line">I read the news, check the weather and do your research, so your day starts ready.</p>
+    <div class="auth-says" aria-label="Things I might tell you">
+      <p>Take an umbrella, there's an 80% chance of rain.</p>
+      <p>Your client is opening a second office. Here's a line to open with.</p>
     </div>
   </section>
-</div>
-<script>
-document.querySelectorAll('input[type="password"]').forEach(function (inp) {
-  var wrap = document.createElement('div');
-  wrap.className = 'pw-wrap';
-  inp.parentNode.insertBefore(wrap, inp);
-  wrap.appendChild(inp);
-  var btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'pw-toggle';
-  btn.setAttribute('aria-label', 'Show password');
-  var eye = '<svg class="i" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
-  var eyeOff = '<svg class="i" viewBox="0 0 24 24"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" y1="2" x2="22" y2="22"/></svg>';
-  btn.innerHTML = eye;
-  btn.addEventListener('click', function () {
-    var show = inp.type === 'password';
-    inp.type = show ? 'text' : 'password';
-    btn.innerHTML = show ? eyeOff : eye;
-    btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
-  });
-  wrap.appendChild(btn);
-});
-</script>
+  <section class="auth-box">
+    {% if msg %}<div class="note good" role="status">{{ msg }}</div>{% endif %}
+    {% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
+    {% block content %}{% endblock %}
+  </section>
+</main>
 </body>
 </html>

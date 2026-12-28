@@ -1,0 +1,20 @@
+{% extends "app_base.html" %}
+{% from "_assistant.html" import face %}
+{% block title %}Notifications{% endblock %}
+{% block content %}
+<div class="narrow alerts" id="alerts" data-state="checking">
+  <div class="sample" aria-label="Example of a notification"><img src="/static/icons/icon-192.png" alt="" width="48" height="48"><div><b>Take an umbrella today</b><span>There's an 80% chance of rain. Cricket news is ready too.</span></div></div>
+  <section class="hello">{{ face(148) }}<div role="status">
+    <h1 id="alertTitle">Shall I tell you when it's ready?</h1>
+    <p class="lead" id="alertText">I'll send one short message when a routine finishes, and tell you if something didn't work. Things that are due together come in one message.</p>
+  </div></section>
+  <div class="more-actions">
+    <button type="button" class="btn-main big" id="alertsOn" hidden>Turn on notifications</button>
+    <button type="button" class="btn-line" id="alertsTry" hidden>Send me an example</button>
+    <button type="button" class="btn-quiet" id="alertsOff" hidden>Turn off on this device</button>
+    <a class="btn-quiet" id="alertsInstall" href="/install" hidden>Show me how to install</a>
+    <a class="btn-quiet" href="/dashboard" id="alertsLater">Not now</a>
+  </div>
+  <p class="hint">This is only for the device you're using now. Messages travel through your browser maker's service, encrypted, and only name what is ready. Signing out stops them.</p>
+</div>
+{% endblock %}

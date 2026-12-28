@@ -1,0 +1,12 @@
+{% extends "app_base.html" %}
+{% block title %}Book{% endblock %}
+{% block content %}
+<div class="narrow">
+<div class="page-head"><div><h1>Your book</h1><p>It has its own space. Nothing else I do reads it, and every version is kept.</p></div></div>
+{% for b in books %}<section><div class="line-form"><h2>{{ b.name }}</h2><a class="btn-quiet" href="/desk/book/file/{{ b.id }}">Download it all</a></div>
+<ul class="plain-list">{% for c in rows if c.space_id == b.id %}<li><a href="/desk/book/{{ c.id }}"><b>{{ c.title }}</b></a><span>{{ c.body.split()|length }} words, version {{ c.n }}</span>{% if c.approved == c.n %}<span class="badge ok">Approved</span>{% endif %}</li>{% else %}<li>No chapters yet.</li>{% endfor %}</ul></section>{% endfor %}
+<form method="post" action="/desk/book" class="card"><div class="card-head"><h2>New chapter</h2></div><div class="card-body form"><input type="hidden" name="csrf" value="{{ csrf }}">
+{% if books %}<label class="field"><span>Book</span><select name="space">{% for b in books %}<option value="{{ b.id }}">{{ b.name }}</option>{% endfor %}</select></label>{% else %}<label class="field"><span>What's the book called?</span><input name="book" required maxlength="60"></label>{% endif %}
+<label class="field"><span>Chapter title</span><input name="title" required maxlength="200"></label><label class="field"><span>Text so far</span><textarea name="body" rows="4" maxlength="200000" placeholder="Paste what you have. I learn your voice from what you write yourself."></textarea></label><div><button class="btn-main">Start it</button></div></div></form>
+</div>
+{% endblock %}

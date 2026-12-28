@@ -5,18 +5,20 @@ import logging
 import threading
 from datetime import date
 from types import SimpleNamespace
+from urllib.parse import urlencode
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, Response
 from markupsafe import Markup
 
 from ..delivery import markdown_fragment
+from ..sections import ops
 from ..sections import service as sec
 from ..sections import team_report as team
 from ..sections.runner import run_section
-from ..sections.usecases import COUNTRIES, DAY_NAMES, LANGUAGES, USE_CASES
+from ..sections.usecases import COUNTRIES, DAY_NAMES, LANGUAGES, USE_CASES, SettingsError
 from . import accounts as acc
-from . import weather_ui
+from . import today, weather_ui
 from .runtime import client, tx
 from .services import ServiceError
 
@@ -30,9 +32,24 @@ UC_ICONS = {"news": "news", "weather": "cloud", "team_report": "users", "team_di
             "events": "calendar", "prospect_brief": "search", "thirty_sec_pitch": "sparkle"}
 
 
-def schedule_text(section: dict) -> str:
+def available_use_cases(user: dict) -> list:
+    """Use cases this user may add."""
+    admin = user["role"] == "admin"
+    return [uc for uc in USE_CASES.values()
+            if not (getattr(uc, "admin_only", False) and not admin) and not (getattr(uc, "users_only", False) and admin)
+            and acc.user_allows_use_case(user, uc.key)]
+
+
+def starters_for(user: dict) -> list[dict]:
+    allowed = {uc.key for uc in available_use_cases(user)}
+    return [s for s in today.STARTERS if s["key"] in allowed]
+
+
+def schedule_text(section: dict, friendly: bool = False) -> str:
     days = sorted(section.get("schedule_days") or [])
     at = section["schedule_time"].strftime("%H:%M") if section.get("schedule_time") else ""
+    if friendly and at:
+        at = today.clock(section["schedule_time"])
     if days == list(range(7)):
         when = "Every day"
     elif days == [0, 1, 2, 3, 4]:
@@ -62,8 +79,12 @@ def launch_run(app: FastAPI, run_id) -> None:
 
 
 def section_form(use_case: str, form: dict, days: list[str]) -> dict:
+    settings = {k: form.get(k) for k in SETTINGS_FIELDS if k in form}
+    if form.get("places_exact") and isinstance(settings.get("location_query"), str):
+        # One place per line, as picked: the commas in "Pune, Pune City, Maharashtra, India" don't separate places.
+        settings["location_query"] = [p.strip() for p in settings["location_query"].splitlines() if p.strip()]
     return {"use_case": use_case, "title": form.get("title", ""),
-            "settings": {k: form.get(k) for k in SETTINGS_FIELDS if k in form},
+            "settings": settings,
             "schedule_time": form.get("schedule_time", ""), "schedule_days": days,
             "channel": form.get("channel", "app"), "active": form.get("active") == "on"}
 
@@ -197,18 +218,79 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
         except ProviderError:
             return []
 
+    @app.get("/api/places/here", include_in_schema=False)
+    def place_here(request: Request, lat: float = Query(ge=-90, le=90), lon: float = Query(ge=-180, le=180)):
+        """The city at a position, for "Use my location". The position is not stored."""
+        from ..sections.providers import ProviderError, reverse_geocode
+        with tx(request) as conn:
+            h.require_user(request, conn)
+        try:
+            label = reverse_geocode(lat, lon)
+        except ProviderError:
+            raise HTTPException(502, "The place service did not answer.") from None
+        if not label:
+            raise HTTPException(404, "No town there.")
+        return {"label": label}
+
     @app.get("/sections/new", response_class=HTMLResponse, include_in_schema=False)
     def choose_use_case(request: Request):
         with tx(request) as conn:
             _, user = h.require_user(request, conn)
-        admin = user["role"] == "admin"
-        choices = [uc for uc in USE_CASES.values()
-                   if not (getattr(uc, "admin_only", False) and not admin) and not (getattr(uc, "users_only", False) and admin)
-                   and acc.user_allows_use_case(user, uc.key)]
-        return h.render(request, "section_choose.html", user=user, choices=choices)
+        return h.render(request, "section_choose.html", user=user, choices=available_use_cases(user))
+
+    @app.get("/ask", include_in_schema=False)
+    def ask(request: Request, q: str = ""):
+        """The ask box: open the right form, filled in with what was understood. Nothing is saved here."""
+        with tx(request) as conn:
+            _, user = h.require_user(request, conn)
+        allowed = {uc.key for uc in available_use_cases(user)}
+        kind, values = today.understand(q) or (None, {})
+        if kind == "team":
+            kind = "team_report" if user["role"] == "admin" else "team_digest"
+        if kind not in allowed:
+            return h.redirect("/sections/new?msg=ask_unsure")
+        query = urlencode({k: v for k, v in values.items() if v})
+        return h.redirect(f"/sections/new/{kind}" + (f"?{query}" if query else ""))
+
+    @app.get("/routines", response_class=HTMLResponse, include_in_schema=False)
+    def routines(request: Request):
+        with tx(request) as conn:
+            _, user = h.require_user(request, conn)
+            sections = sec.list_sections(conn, user["id"])
+        return h.render(request, "routines.html", user=user, sections=sections)
+
+    @app.post("/welcome", include_in_schema=False)
+    async def first_setup(request: Request):
+        """First visit: set up everything that was ticked and run it once. All or nothing."""
+        form = await h.read_form(request)
+        picked = (await request.form()).getlist("pick")
+        with tx(request) as conn:
+            _, user = h.require_user(request, conn)
+            starters = starters_for(user)
+            chosen = [s for s in starters if s["key"] in picked]
+            new, errors = [], {}
+            for s in chosen:
+                fields = {**form_values(None, s["key"]), s["field"]: form.get(s["key"], "")}
+                data = section_form(s["key"], {**fields, "active": "on", "places_exact": "1"}, fields["days"])
+                try:
+                    USE_CASES[s["key"]].validate(data["settings"], None, app.state.deps.geocode)
+                    new.append(data)
+                except SettingsError as e:
+                    errors[s["key"]] = str(e)
+            if errors or not chosen:
+                return h.render(request, "first_visit.html", 400, user=user, starters=starters, errors=errors,
+                                v={**form, "pick": picked},
+                                error=None if errors else "Tick at least one thing you'd like help with.")
+            runs = []
+            for data in new:
+                section = sec.create_section(conn, app.state.deps, user, data, client=client(request))
+                runs.append(sec.start_run(conn, user, section["id"], "manual", client=client(request))["run_id"])
+        for run_id in runs:
+            launch_run(app, run_id)
+        return h.redirect("/dashboard?msg=all_set")
 
     @app.get("/sections/new/{use_case}", response_class=HTMLResponse, include_in_schema=False)
-    def new_section_page(request: Request, use_case: str, company: str = ""):
+    def new_section_page(request: Request, use_case: str, company: str = "", topics: str = "", place: str = ""):
         if use_case not in USE_CASES:
             raise HTTPException(404, "Unknown use case.")
         with tx(request) as conn:
@@ -221,6 +303,10 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
         vals = form_values(None, use_case)
         if use_case == "prospect_brief" and company:
             vals["company_name"] = company[:100]
+        if use_case == "news" and topics:
+            vals["topics"] = topics[:200]
+        if use_case in ("weather", "events") and place:
+            vals["location_query"] = place[:100]
         return form_page(request, user, use_case, vals)
 
     @app.post("/sections/new/{use_case}", include_in_schema=False)
@@ -348,11 +434,13 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
 
     @app.post("/sections/{section_id}/run", include_in_schema=False)
     async def run_now(request: Request, section_id: str):
-        await h.read_form(request)
+        form = await h.read_form(request)
         with tx(request) as conn:
             _, user = h.require_user(request, conn)
             run = sec.start_run(conn, user, section_id, "manual", client=client(request))
         launch_run(app, run["run_id"])
+        if form.get("back") == "dashboard":
+            return h.redirect("/dashboard?msg=trying_again")
         return h.redirect(f"/sections/{run['section']['id']}?msg=section_running")
 
     @app.post("/sections/{section_id}/send", include_in_schema=False)
@@ -373,12 +461,14 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
 
     @app.post("/sections/{section_id}/toggle", include_in_schema=False)
     async def toggle(request: Request, section_id: str):
-        await h.read_form(request)
+        form = await h.read_form(request)
         with tx(request) as conn:
             _, user = h.require_user(request, conn)
             section = sec.get_section(conn, user["id"], section_id)
             sec.update_section(conn, app.state.deps, user, section["id"], {"active": not section["active"]},
                                client=client(request))
+        if form.get("back") == "routines":
+            return h.redirect(f"/routines?msg={'routine_paused' if section['active'] else 'routine_resumed'}")
         return h.redirect(f"/sections/{section['id']}?msg={'section_paused' if section['active'] else 'section_resumed'}")
 
     @app.post("/sections/{section_id}/delete", include_in_schema=False)
@@ -476,19 +566,27 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
         with tx(request) as conn:
             _, admin = h.require_admin(request, conn)
             rows = sec.list_all_runs(conn, status=status or None, limit=51, offset=(page - 1) * 50)
-            usage = sec.provider_usage(conn, days=7)
-        return h.render(request, "admin_runs.html", user=admin, rows=rows[:50], has_next=len(rows) > 50, page=page,
+            usage, stopped = sec.provider_usage(conn, days=7), ops.is_stopped(conn)
+        return h.render(request, "admin_runs.html", stopped=stopped, user=admin, rows=rows[:50], has_next=len(rows) > 50, page=page,
                         run_status=status, usage=usage)
 
     @app.post("/admin/runs/kill-switch", include_in_schema=False)
     async def admin_kill_switch(request: Request):
-        from ..db import execute
         await h.read_form(request)
         with tx(request) as conn:
             _, admin = h.require_admin(request, conn)
-            execute(conn, "UPDATE core.sections SET active = false, next_run_at = NULL, updated_at = now() WHERE active = true")
+            ops.stop(conn)
             acc.log_activity(conn, "scheduler_kill_switch", user=admin, actor=admin, client=client(request))
-        return h.redirect("/admin/runs?msg=section_paused")
+        return h.redirect("/admin/runs?msg=all_stopped")
+
+    @app.post("/admin/runs/resume", include_in_schema=False)
+    async def admin_resume(request: Request):
+        await h.read_form(request)
+        with tx(request) as conn:
+            _, admin = h.require_admin(request, conn)
+            ops.resume(conn)
+            acc.log_activity(conn, "scheduler_resumed", user=admin, actor=admin, client=client(request))
+        return h.redirect("/admin/runs?msg=all_resumed")
 
     @app.post("/admin/runs/{run_id}/retry", include_in_schema=False)
     async def admin_retry_run(request: Request, run_id: str):
@@ -499,7 +597,8 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
             target = acc.get_user(conn, old["user_id"])
             if target is None:
                 raise HTTPException(404, "User not found.")
-            new_run = sec.start_run(conn, target, old["section_id"], "manual", client=client(request))
+            new_run = sec.start_run(conn, target, old["section_id"], "manual", client=client(request),
+                                    retry_of=old["retry_of"] or old["id"])
             acc.log_activity(conn, "admin_run_retry", user=target, actor=admin, client=client(request),
                              target_type="section", target_id=old["section_id"])
         launch_run(app, new_run["run_id"])

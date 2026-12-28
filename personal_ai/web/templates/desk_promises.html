@@ -1,0 +1,20 @@
+{% extends "app_base.html" %}
+{% block title %}Promises{% endblock %}
+{% macro act(p, what, label, cls="btn-quiet") %}<form method="post" action="/desk/promises/{{ p.id }}/{{ what }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="{{ cls }}">{{ label }}</button></form>{% endmacro %}
+{% block content %}
+<div class="narrow">
+<div class="page-head"><div><h1>Promises</h1><p>What you owe others, and what they owe you. I'll remind you before each one is due.</p></div></div>
+<details class="card fold" {% if not open %}open{% endif %}><summary>Add a promise</summary>
+<form method="post" action="/desk/promises" class="card-body form"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <label class="field"><span>What was promised?</span><input name="what" required maxlength="500" placeholder="Send the proposal"></label>
+  <div class="grid grid-2"><label class="field"><span>To whom?</span><input name="other" maxlength="120"></label><label class="field"><span>Due</span><input type="date" name="due_on"></label></div>
+  <div class="grid grid-2"><label class="field"><span>Who owes it?</span><input name="owed_by" maxlength="120" placeholder="Leave empty if it's you"></label>{% include "_space_field.html" %}</div>
+  <div><button class="btn-main">Add it</button></div>
+</form></details>
+{% if open %}<ul class="needs">{% for p in open %}<li class="need{{ ' urgent' if p.due_on and p.due_on <= this_day }}" id="p{{ p.id }}">
+  <div class="need-text"><b>{{ p.what }}</b><span>{{ p.owed_by ~ " owes you this" if p.owed_by else ("Promised to " ~ p.other if p.other else "Yours to do") }}{% if p.due_on %}, due {{ day_name(p.due_on) }}{% endif %}</span><small>{{ space_names[p.space_id|string] }}. {{ p.source }}</small></div>
+  <div class="need-do">{{ act(p, "done", "Done", "btn-main") }}{{ act(p, "dropped", "No longer needed") }}</div></li>{% endfor %}</ul>
+{% else %}<p>No open promises.</p>{% endif %}
+{% if closed %}<details class="fold"><summary>Finished ({{ closed|length }})</summary><ul class="needs">{% for p in closed %}<li class="need"><div class="need-text"><b>{{ p.what }}</b><span>{{ "Done" if p.status == "done" else "No longer needed" }}</span></div><div class="need-do">{{ act(p, "open", "Open again") }}{{ act(p, "delete", "Delete") }}</div></li>{% endfor %}</ul></details>{% endif %}
+</div>
+{% endblock %}

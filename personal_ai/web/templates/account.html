@@ -1,8 +1,8 @@
-{% extends "base.html" %}
+{% extends "app_base.html" %}
 {% from "_icons.html" import icon %}
 {% block title %}Account{% endblock %}
 {% block content %}
-<div class="page-head"><div><h1>Account settings</h1><p>Manage your profile, password and signed-in devices.</p></div></div>
+<div class="page-head"><div><h1>Your account</h1><p>Your details, password and signed-in devices.</p></div></div>
 <div class="grid grid-2">
   <form method="post" action="/account/profile" class="card">
     <div class="card-head"><div><h2>Profile</h2><p>Your name and time zone.</p></div></div>
@@ -26,6 +26,8 @@
     <div class="card-foot"><button class="btn primary">Update password</button></div>
   </form>
 </div>
+<div class="card"><div class="card-head"><div><h2>Two-step sign-in</h2><p>A code from your phone as well as your password.</p></div><a class="btn sm" href="/account/two-step">Set up</a></div><div class="card-body"></div></div>
+{% if push_key() %}<div class="card"><div class="card-head"><div><h2>Notifications</h2><p>A short message on this device when a routine finishes.</p></div><a class="btn sm" href="/notifications">Set up</a></div><div class="card-body"></div></div>{% endif %}
 <div class="card flush">
   <div class="card-head">
     <div><h2>Signed-in devices</h2><p>Devices currently signed in to your account.</p></div>
@@ -35,5 +37,9 @@
     </form>
   </div>
   {% include "_sessions_table.html" %}
+</div>
+<div class="card flush">
+  <div class="card-head"><div><h2>Recent account activity</h2><p>Sign-ins and changes on your account. Don't recognise something? Change your password above.</p></div></div>
+  {% include "_activity_table.html" %}
 </div>
 {% endblock %}

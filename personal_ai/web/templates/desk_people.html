@@ -1,0 +1,13 @@
+{% extends "app_base.html" %}
+{% block title %}People{% endblock %}
+{% block content %}
+<div class="narrow">
+<div class="page-head"><div><h1>People</h1><p>Mark the ones who matter, and I'll tell you when it has been quiet too long or a birthday is near.</p></div></div>
+<details class="card fold" {% if error and v %}open{% endif %}><summary>Add a person</summary><form method="post" action="/desk/people" class="card-body form"><input type="hidden" name="csrf" value="{{ csrf }}">{% set p = v or {} %}{% include "_person_fields.html" %}{% include "_space_field.html" %}<div><button class="btn-main">Add them</button></div></form></details>
+<details class="card fold"><summary>Bring in your contacts</summary><form method="post" action="/desk/people/file" enctype="multipart/form-data" class="card-body form"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label class="field"><span>Contacts file</span><input type="file" name="file" accept=".csv,.vcf,text/csv,text/vcard" required><small>Export from Google Contacts, Outlook or your phone as CSV or vCard. People I already know are skipped.</small></label>{% include "_space_field.html" %}<div><button class="btn-main">Add them all</button></div></form></details>
+<form class="find-row" method="get"><input name="q" value="{{ q }}" aria-label="Search people" placeholder="Search by name, company or email"><button class="btn-line">Find</button></form>
+{% if rows %}<ul class="plain-list">{% for p in rows %}<li><span><a href="/desk/people/{{ p.id }}"><b>{{ p.full_name }}</b></a><br>{{ [p.title, p.company]|select|join(", ") }}</span><span>{{ "Last contact " ~ day_name(p.last_on) if p.last_on else "No contact noted" }}</span>{% if p.important %}<span class="badge ok">Matters</span>{% endif %}</li>{% endfor %}</ul>
+{% else %}<p>{{ "I found nobody like that." if q else "Nobody yet." }}</p>{% endif %}
+</div>
+{% endblock %}

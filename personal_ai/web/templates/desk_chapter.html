@@ -1,0 +1,14 @@
+{% extends "app_base.html" %}
+{% block title %}{{ c.title }}{% endblock %}
+{% block content %}
+<div class="narrow">
+<div class="page-head"><div><h1>{{ c.title }}</h1><p>Version {{ c.n }}, {{ "drafted by me" if c.written_by == "ai" else "written by you" }}, {{ c.saved_at|dt }}. {{ "You approved it." if c.approved == c.n else "Not approved yet." }}</p></div><a class="btn-quiet" href="/desk/book">All chapters</a></div>
+<form method="post" action="/desk/book/{{ c.id }}/save" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="n" value="{{ c.n }}">
+<label class="field"><span>Title</span><input name="title" required maxlength="200" value="{{ c.title }}"></label><label class="field"><span>Text</span><textarea name="body" rows="22" maxlength="200000" class="page">{{ mine if mine is not none and mine is defined else c.body }}</textarea></label>
+<div class="more-actions"><button class="btn-main">Save a new version</button>{% if c.approved != c.n %}<button class="btn-line" formaction="/desk/book/{{ c.id }}/approve">Approve version {{ c.n }}</button>{% endif %}</div></form>
+<section class="card"><div class="card-head"><div><h2>Ask me to work on it</h2><p>{% if not space_ai %}AI is off for this book. You can allow it under <a href="/desk/spaces">Spaces</a>.{% elif not ai_works %}I don't send your book through ZeRouter.{% else %}I write a new version in your voice. Yours stays in the list below. Save your changes first.{% endif %}</p></div></div>
+{% if space_ai and ai_works %}<form method="post" action="/desk/book/{{ c.id }}/help" class="card-body form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="n" value="{{ c.n }}"><label class="field"><span>What should I do?</span><textarea name="request" rows="2" required maxlength="2000" placeholder="Tighten the opening and make the story of the first client clearer"></textarea></label><div><button class="btn-main">Write a new version</button></div></form>{% else %}<div class="card-body"></div>{% endif %}</section>
+<details class="fold"><summary>All versions ({{ versions|length }})</summary><ul class="plain-list">{% for x in versions %}<li><span>Version {{ x.n }}, {{ "by me" if x.written_by == "ai" else "by you" }}<br>{{ x.created_at|dt }}</span>{% if x.n != c.n %}<form method="post" action="/desk/book/{{ c.id }}/restore"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="n" value="{{ c.n }}"><input type="hidden" name="old" value="{{ x.n }}"><button class="btn-quiet">Bring back</button></form>{% else %}<span class="badge ok">Current</span>{% endif %}</li>{% endfor %}</ul></details>
+<form method="post" action="/desk/book/{{ c.id }}/delete" onsubmit="return confirm('Delete this chapter and all its versions for good?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn-line bad">Delete the chapter</button></form>
+</div>
+{% endblock %}

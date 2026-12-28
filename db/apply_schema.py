@@ -40,6 +40,21 @@ try:
     print("auth schema applied (login, sessions, activity log)")
     run_script(conn, "schema_sections.sql")
     print("sections schema applied (use cases, sections, runs, provider cache)")
+    cur = conn.cursor()
+    cur.execute("SELECT 1 FROM pg_roles WHERE rolname = 'personal_ai_desk'")
+    if not cur.fetchall():
+        cur.execute("CREATE ROLE personal_ai_desk NOLOGIN")
+    # The app's own login must be able to switch to the role (superusers always can).
+    cur.execute("SELECT rolsuper FROM pg_roles WHERE rolname = current_user")
+    if not cur.fetchall()[0][0]:
+        cur.execute("GRANT personal_ai_desk TO CURRENT_USER")
+    conn.commit()
+    run_script(conn, "schema_desk.sql")
+    print("desk schema applied (spaces, memory, promises, messages, separated by row-level security)")
+    run_script(conn, "schema_desk_more.sql")
+    print("desk schema, part two applied (people, meetings, thinking, book)")
+    run_script(conn, "schema_desk_calendar.sql")
+    print("desk schema, part three applied (calendars)")
     for extra, label in [("schema_triggers.sql", "updated_at triggers (PL/pgSQL)"),
                          ("schema_vector.sql", "pgvector embeddings")]:
         try:
@@ -52,7 +67,7 @@ try:
     cur = conn.cursor()
     cur.execute("""
         SELECT table_schema, count(*) FROM information_schema.tables
-        WHERE table_schema IN ('core','brief','people','meet','think','book','ops')
+        WHERE table_schema IN ('core','brief','people','meet','think','book','ops','desk')
         GROUP BY table_schema ORDER BY table_schema""")
     rows = cur.fetchall()
     for schema, n in rows:

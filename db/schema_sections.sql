@@ -120,3 +120,15 @@ INSERT INTO core.use_cases (key, name, description, sort_order) VALUES
   ('thirty_sec_pitch', 'Say it in 30 seconds',
    'Turns any deck, email or idea into an elevator pitch of 30 seconds or less.', 18)
 ON CONFLICT (key) DO NOTHING;
+
+-- Devices that get a notification when a scheduled routine finishes. Tied to the sign-in that turned it on.
+CREATE TABLE IF NOT EXISTS core.push_devices (
+    id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id      uuid NOT NULL REFERENCES core.users(id) ON DELETE CASCADE,
+    session_id   uuid NOT NULL REFERENCES core.auth_tokens(id) ON DELETE CASCADE,
+    endpoint     text NOT NULL UNIQUE,                   -- address at the browser maker's push service
+    p256dh       text NOT NULL,                          -- the device's public key: messages are encrypted for it
+    auth         text NOT NULL,
+    created_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ix_push_devices_user ON core.push_devices (user_id);

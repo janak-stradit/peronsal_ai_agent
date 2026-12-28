@@ -425,7 +425,7 @@ class TeamReportUseCase:
 class TeamDigestUseCase:
     """A regular user's view of an admin's team report: no uploads, no AI call, just its latest result."""
     key, name, kind = "team_digest", "Team weekly report", "team_digest"
-    description = "The latest team weekly report, prepared by your admin, on your dashboard and by email."
+    description = "The latest team weekly report, prepared by your admin, on your Today page and by email."
     output_schema = None
     max_tokens = 0
     users_only = True  # admins own the report itself

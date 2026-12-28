@@ -1,23 +1,22 @@
-{% extends "base.html" %}
+{% extends "app_base.html" %}
 {% from "_icons.html" import icon %}
-{% block title %}Usage & cost{% endblock %}
-{% block crumbs %}Administration <span>/</span> <b>Usage &amp; cost</b>{% endblock %}
+{% block title %}Usage and cost{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><h1>Usage &amp; Cost</h1><p>Month-to-date LLM tokens, USD spend (<code>core.cost_ledger</code>), and monthly budget caps.</p></div>
+  <div><h1>Usage and cost</h1><p>What the AI has used this month, and the monthly limits.</p></div>
 </div>
 
 <div class="kpis">
-  <div class="kpi"><span class="label">{{ icon("activity") }}Month-to-date spend</span><span class="value">${{ '%.4f'|format(totals.cost_usd) }}{% if global_cap %} <small class="muted" style="font-size:13px;font-weight:500">/ ${{ '%.2f'|format(global_cap) }}</small>{% endif %}</span></div>
+  <div class="kpi"><span class="label">Spent this month</span><span class="value">${{ '%.4f'|format(totals.cost_usd) }}{% if global_cap %} <small class="muted" style="font-size:14px;font-weight:500">/ ${{ '%.2f'|format(global_cap) }}</small>{% endif %}</span></div>
   <div class="kpi"><span class="label">Input tokens</span><span class="value">{{ '{:,}'.format(totals.tokens_in) }}</span></div>
   <div class="kpi"><span class="label">Output tokens</span><span class="value">{{ '{:,}'.format(totals.tokens_out) }}</span></div>
-  <div class="kpi"><span class="label">{{ icon("runs") }}LLM calls (MTD)</span><span class="value">{{ totals.calls }}</span></div>
+  <div class="kpi"><span class="label">AI calls</span><span class="value">{{ totals.calls }}</span></div>
 </div>
 
 <div class="card flush">
-  <div class="card-head"><div><h2>Monthly budget caps</h2><p>Set monthly USD caps per agent (<code>*</code> = global cap).</p></div></div>
+  <div class="card-head"><div><h2>Monthly limits</h2><p>In US dollars, for each agent. The * row covers everything.</p></div></div>
   <div class="table-wrap"><table>
-    <thead><tr><th>Agent / Scope</th><th class="num">MTD Spend</th><th>Monthly Cap (USD)</th><th>Usage</th></tr></thead>
+    <thead><tr><th>Agent</th><th class="num">Spent</th><th>Limit (USD)</th><th>Usage</th></tr></thead>
     <tbody>
     {% for b in budgets %}
       {% set spent = agent_spend.get(b.agent, totals.cost_usd if b.agent == '*' else 0.0) %}
@@ -49,29 +48,29 @@
 </div>
 
 <div class="card flush">
-  <div class="card-head"><div><h2>Spend by Agent &amp; Model (Month to Date)</h2><p>Aggregated from <code>core.cost_ledger</code>.</p></div></div>
+  <div class="card-head"><div><h2>By agent and model</h2><p>This month.</p></div></div>
   <div class="table-wrap"><table>
     <thead><tr><th>Agent</th><th>Model</th><th class="num">Calls</th><th class="num">Input tokens</th><th class="num">Output tokens</th><th class="num">Web searches</th><th class="num">Cost (USD)</th></tr></thead>
     <tbody>
     {% for r in by_agent %}
       <tr><td><b>{{ r.agent }}</b></td><td>{{ r.model }}</td><td class="num">{{ r.calls }}</td><td class="num">{{ '{:,}'.format(r.input_tokens) }}</td>
         <td class="num">{{ '{:,}'.format(r.output_tokens) }}</td><td class="num">{{ r.searches }}</td><td class="num"><b>${{ '%.4f'|format(r.usd) }}</b></td></tr>
-    {% else %}<tr><td colspan="7" class="empty">No LLM usage recorded this month.</td></tr>{% endfor %}
+    {% else %}<tr><td colspan="7" class="empty">No AI use recorded this month.</td></tr>{% endfor %}
     </tbody></table></div>
 </div>
 
 <div class="card flush" id="secSpendCard">
   <div class="card-head" style="flex-wrap:wrap">
-    <div><h2>Spend by Section (Month to Date)</h2><p>Per-section runs, tokens, and USD cost, grouped by section type.</p></div>
+    <div><h2>By routine</h2><p>This month.</p></div>
     <div class="row-actions" style="flex-wrap:wrap">
-      <select id="secTypeFilter" style="height:34px;width:auto;font-size:13px">
-        <option value="">All section types</option>
+      <select id="secTypeFilter" aria-label="Kind">
+        <option value="">All kinds</option>
         {% for uc in USE_CASES.values() %}
         <option value="{{ uc.key }}" {% if filter_section_type == uc.key %}selected{% endif %}>{{ uc.name }}</option>
         {% endfor %}
       </select>
-      <select id="secUserFilter" style="height:34px;width:auto;font-size:13px">
-        <option value="">All users</option>
+      <select id="secUserFilter" aria-label="Person">
+        <option value="">Everyone</option>
         {% for u in by_user %}
         <option value="{{ u.id }}" {% if filter_user_id == (u.id|string) %}selected{% endif %}>{{ u.full_name }} ({{ u.email }})</option>
         {% endfor %}
@@ -80,14 +79,14 @@
     </div>
   </div>
   <div class="table-wrap"><table>
-    <thead><tr><th>Section</th><th class="num">Runs (MTD)</th><th class="num">Input tokens</th><th class="num">Output tokens</th><th class="num">Cost (USD)</th></tr></thead>
+    <thead><tr><th>Routine</th><th class="num">Runs</th><th class="num">Input tokens</th><th class="num">Output tokens</th><th class="num">Cost (USD)</th></tr></thead>
     <tbody id="secSpendBody">
     {% for s in by_section %}
       <tr data-type="{{ s.use_case }}" data-user="{{ s.user_id }}"><td><b>{{ s.title }}</b><br><span class="subtle">{{ s.use_case_name }} · {{ s.user_email }}</span></td>
         <td class="num">{{ s.runs }}</td><td class="num">{{ '{:,}'.format(s.tokens_in) }}</td>
         <td class="num">{{ '{:,}'.format(s.tokens_out) }}</td><td class="num"><b>${{ '%.4f'|format(s.usd) }}</b></td></tr>
-    {% else %}<tr class="sec-empty-row"><td colspan="5" class="empty">No section runs recorded this month.</td></tr>{% endfor %}
-      <tr id="secFilterEmpty" style="display:none"><td colspan="5" class="empty">No matching sections.</td></tr>
+    {% else %}<tr class="sec-empty-row"><td colspan="5" class="empty">No runs recorded this month.</td></tr>{% endfor %}
+      <tr id="secFilterEmpty" style="display:none"><td colspan="5" class="empty">No matching routines.</td></tr>
     </tbody></table></div>
 </div>
 <script>
@@ -116,9 +115,9 @@
 </script>
 
 <div class="card flush">
-  <div class="card-head"><div><h2>Spend by User (Month to Date)</h2><p>Per-user section runs, tokens, and USD cost.</p></div></div>
+  <div class="card-head"><div><h2>By person</h2><p>This month.</p></div></div>
   <div class="table-wrap"><table>
-    <thead><tr><th>User</th><th class="num">Sections</th><th class="num">Runs (MTD)</th><th class="num">Input tokens</th><th class="num">Output tokens</th><th class="num">Cost (USD)</th></tr></thead>
+    <thead><tr><th>Person</th><th class="num">Routines</th><th class="num">Runs</th><th class="num">Input tokens</th><th class="num">Output tokens</th><th class="num">Cost (USD)</th></tr></thead>
     <tbody>
     {% for u in by_user %}
       <tr><td><a href="/admin/users/{{ u.id }}"><b>{{ u.full_name }}</b></a><br><span class="subtle">{{ u.email }}</span></td>

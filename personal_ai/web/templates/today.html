@@ -1,0 +1,115 @@
+{% extends "app_base.html" %}
+{% from "_assistant.html" import face %}
+{% from "_icons.html" import icon %}
+{% from "_need.html" import need %}
+{% from "_weather.html" import weather_cards %}
+{% from "_events.html" import event_cards %}
+{% block title %}Today{% endblock %}
+{% macro post(s, action, label, cls="btn-quiet") %}<form method="post" action="/sections/{{ s.id }}/{{ action }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="dashboard"><button class="{{ cls }}">{{ label }}</button></form>{% endmacro %}
+{% block content %}
+<div class="today-page">
+<div class="today-main">
+  <section class="hello">
+    {{ face(148, "work" if today.running else ("sorry" if today.failed and not today.ready else "happy")) }}
+    <div>
+      <h1 data-read>{{ today.greeting }} {{ today.headline }}</h1>
+      {% if today.lead %}<p class="lead" data-read>{{ today.lead }}</p>{% endif %}
+      <a class="btn-main talk-link" href="/talk">{{ icon("mic") }}Talk to me</a>
+      <button type="button" class="btn-line" id="readAloud" hidden>Read it to me</button>
+    </div>
+  </section>
+
+  {% if needs %}<section aria-label="Needs you">
+    <h2 class="needs-title">{{ needs|length }} thing{{ 's need' if needs|length > 1 else ' needs' }} you</h2>
+    <ul class="needs">{% for i in needs[:3] %}{{ need(i, csrf, "dashboard") }}{% endfor %}</ul>
+    {% if needs|length > 3 %}<p><a href="/desk">See all {{ needs|length }}</a></p>{% endif %}
+  </section>{% endif %}
+
+  <form class="ask" action="/ask" method="get">
+    <label for="ask">What can I do for you?</label>
+    <div class="ask-row">
+      <input id="ask" name="q" maxlength="300" required autocomplete="off" placeholder="Send me cricket news every morning">
+      <button class="btn-main">Ask</button>
+    </div>
+    <div class="ideas">
+      <a href="/ask?q=news">Follow the news</a><a href="/ask?q=weather">Watch the weather</a><a href="/ask?q=research">Research a company</a><a href="/ask?q=pitch">Shorten my pitch</a><a href="/ask?q=events">Find events nearby</a>
+    </div>
+  </form>
+
+  {% if today.ready %}
+  <section class="results" aria-label="Ready for you">
+    {% for s in today.ready %}
+    <article class="result">
+      <h2 data-read>{{ s.title }}</h2>
+      {% if not s.fresh %}<p class="from">From {{ s.when }}</p>{% endif %}
+      <div class="result-body">
+      {% if s.use_case == 'weather' and s.run_data %}
+        {% set tip = wx_advice(s.run_summary) %}{% if tip %}<p class="tip" data-read>{{ tip }}</p>{% endif %}
+        {{ weather_cards(s.run_data, s.run_summary, compact=true) }}
+      {% elif s.use_case == 'events' and s.run_data %}
+        {{ event_cards(s.settings, s.run_data, s.run_summary, compact=true) }}
+      {% elif s.use_case == 'prospect_brief' and parse_prospect_md(s.run_summary).hook %}
+        <p class="from">A line to open with</p><blockquote class="say" data-read>{{ parse_prospect_md(s.run_summary).hook }}</blockquote>
+      {% elif s.use_case == 'thirty_sec_pitch' and parse_pitch_md(s.run_summary).pitch_30s %}
+        <blockquote class="say" data-read>{{ parse_pitch_md(s.run_summary).pitch_30s }}</blockquote>
+      {% else %}<div class="prose" data-read>{{ s.run_summary|md }}</div>{% endif %}
+      </div>
+      {% set line = parse_prospect_md(s.run_summary).hook if s.use_case == 'prospect_brief' else (parse_pitch_md(s.run_summary).pitch_30s if s.use_case == 'thirty_sec_pitch' else '') %}
+      <div class="result-actions">
+        {% if line %}<button type="button" class="btn-main" data-copy="{{ line }}">Copy this</button>{% endif %}
+        <a class="btn-quiet" href="/sections/{{ s.id }}">See everything</a>
+        <details class="more"><summary class="btn-quiet">More</summary>
+          <div class="more-body">
+            <p>You asked for this: {{ s.description or s.use_case_name }}. I prepared it at {{ s.when }}.
+            {% if s.run_warnings %}Something didn't go to plan this time. <a href="/sections/{{ s.id }}">See what happened</a>.{% endif %}</p>
+            <div class="more-actions">
+              {{ post(s, "send", "Email it to me") }}
+              <a class="btn-quiet" href="/sections/{{ s.id }}/pdf">Download as PDF</a>
+              {{ post(s, "run", "Get a new version") }}
+              {% if s.use_case == 'team_report' %}<a class="btn-quiet" href="/team-reports/{{ s.id }}">Upload a team file</a>{% endif %}
+              <a class="btn-quiet" href="/sections/{{ s.id }}/edit">Change what I ask for</a>
+            </div>
+          </div>
+        </details>
+      </div>
+    </article>
+    {% endfor %}
+  </section>
+  {% endif %}
+</div>
+
+<aside class="today-side" aria-label="My day">
+  {% for s in today.failed %}
+  <section class="trouble">
+    <h2>I couldn't get “{{ s.title }}”</h2>
+    <p>I tried at {{ s.when }}. <a href="/sections/{{ s.id }}">See what happened</a>.</p>
+    {{ post(s, "run", "Try again", "btn-line bad") }}
+  </section>
+  {% endfor %}
+  <section class="day">
+    <h2>My day, working for you</h2>
+    {% if today.day %}
+    <ol>{% for d in today.day %}<li><span>{{ d.time }}</span><div><a href="/sections/{{ d.id }}">{{ d.title }}</a><span class="state {{ d.tone }}">{{ d.state }}</span></div></li>{% endfor %}</ol>
+    {% else %}<p>Nothing is planned for today. {{ today.next }}</p>{% endif %}
+  </section>
+  {% if today.waiting %}
+  <section class="waiting">
+    <h2>Not started yet</h2>
+    <ul>{% for s in today.waiting %}<li><div><a href="/sections/{{ s.id }}">{{ s.title }}</a><span>{% if s.next %}First one {{ s.next }}{% else %}Switched off{% endif %}</span></div>
+      {% if s.use_case == 'team_report' %}<a class="btn-quiet" href="/team-reports/{{ s.id }}">Upload</a>{% endif %}
+      {{ post(s, "run", "Do it now") }}</li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+  {% if push_key() %}<section class="install" id="alertsCard" hidden>
+    <h2>Shall I tell you when it's ready?</h2>
+    <p>I'll send one short message when a routine finishes.</p>
+    <div class="more-actions"><a class="btn-line" href="/notifications">Tell me more</a><button type="button" class="btn-quiet" id="alertsNotNow">Not now</button></div>
+  </section>{% endif %}
+  <section class="install" id="installCard" hidden>
+    <h2>Keep me on your home screen</h2>
+    <p>Open me in one tap, and see your last briefing without internet.</p>
+    <div class="more-actions"><a class="btn-line" href="/install">Show me how</a><button type="button" class="btn-quiet" id="installLater">Not now</button></div>
+  </section>
+</aside>
+</div>
+{% endblock %}

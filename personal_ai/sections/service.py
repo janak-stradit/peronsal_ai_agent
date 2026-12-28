@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 from ..db import as_json, execute, query, query_one
 from ..web import accounts as acc
 from ..web.services import ServiceError
+from . import ops
 from .usecases import USE_CASES, SettingsError
 
 ALL_DAYS = [0, 1, 2, 3, 4, 5, 6]
@@ -24,7 +25,7 @@ RUN_STALE_AFTER = timedelta(minutes=15)  # a "running" run older than this no lo
 SECTION_COLS = """s.id, s.user_id, s.use_case, s.title, s.settings, s.schedule_time, s.schedule_days, s.channel,
                   s.active, s.next_run_at, s.last_run_at, s.created_at, s.updated_at"""
 RUN_COLS = """r.id, r.section_id, r.user_id, r.trigger, r.status, r.provider, r.from_cache, r.items_count, r.summary_md,
-              r.llm_model, r.tokens_in, r.tokens_out, r.cost_usd, r.warnings, r.error, r.delivered_via,
+              r.llm_model, r.tokens_in, r.tokens_out, r.cost_usd, r.warnings, r.error, r.delivered_via, r.retry_of,
               r.started_at, r.finished_at"""
 
 
@@ -177,17 +178,17 @@ def create_section(conn, deps: Deps, user: dict, form: dict, *, client=None) -> 
     if getattr(uc, "admin_only", False) and user.get("role") != "admin":
         raise ServiceError(403, f"Only an admin can add a {uc.name.lower()} section.")
     if getattr(uc, "users_only", False) and user.get("role") == "admin":
-        raise ServiceError(403, f"Admins run the {uc.name.lower()} itself: add that section instead.")
+        raise ServiceError(403, f"Admins run the {uc.name.lower()} itself: add that routine instead.")
     if user.get("role") != "admin" and user.get("allowed_use_cases") is not None and uc.key not in user["allowed_use_cases"]:
-        raise ServiceError(403, "You do not have access to this section type.")
+        raise ServiceError(403, "You do not have access to this kind of routine.")
     if getattr(uc, "max_per_user", None):
         mine = query_one(conn, "SELECT count(*) AS n FROM core.sections WHERE user_id = %s AND use_case = %s",
                          (user["id"], uc.key))["n"]
         if mine >= uc.max_per_user:
-            raise ServiceError(400, f"You already have a {uc.name.lower()} section. Open it from the dashboard.")
+            raise ServiceError(400, f"You already have a {uc.name.lower()} routine. Open it from the Routines page.")
     count = query_one(conn, "SELECT count(*) AS n FROM core.sections WHERE user_id = %s", (user["id"],))["n"]
     if count >= MAX_SECTIONS_PER_USER:
-        raise ServiceError(400, f"You can have at most {MAX_SECTIONS_PER_USER} sections.")
+        raise ServiceError(400, f"You can have at most {MAX_SECTIONS_PER_USER} routines.")
     try:
         settings = uc.validate(form.get("settings") or {}, None, deps.geocode)
     except SettingsError as e:
@@ -255,6 +256,8 @@ def reschedule_user(conn, user: dict) -> None:
 def send_latest(conn, deps: Deps, user: dict, section_id, *, client=None) -> str:
     """Email the section's latest result to the user now. Returns "email" or "outbox"; raises ServiceError."""
     from .runner import EmailNotConfirmed, email_briefing
+    if ops.is_stopped(conn):
+        raise ServiceError(423, ops.STOPPED)
     section = get_section(conn, user["id"], section_id)
     run = query_one(conn, """SELECT id, summary_md, finished_at FROM core.section_runs
                              WHERE section_id = %s AND status IN ('succeeded', 'partial') AND summary_md IS NOT NULL
@@ -283,16 +286,18 @@ def send_latest(conn, deps: Deps, user: dict, section_id, *, client=None) -> str
     return how
 
 
-def start_run(conn, user: dict, section_id, trigger: str, *, client=None, actor: dict | None = None) -> dict:
+def start_run(conn, user: dict, section_id, trigger: str, *, client=None, actor: dict | None = None, retry_of=None) -> dict:
     """Record a new run as 'running' (the runner fills it in). Refuses while another run is in progress."""
+    if ops.is_stopped(conn):
+        raise ServiceError(423, ops.STOPPED)
     section = get_section(conn, user["id"] if actor is None or actor.get("role") != "admin" else None, section_id)
     busy = query_one(conn, """SELECT id FROM core.section_runs WHERE section_id = %s AND status = 'running'
                               AND started_at > now() - %s::interval""",
                      (section["id"], f"{int(RUN_STALE_AFTER.total_seconds())} seconds"))
     if busy:
-        raise ServiceError(409, "This section is already running. Wait a moment and refresh.")
-    row = query_one(conn, """INSERT INTO core.section_runs (section_id, user_id, trigger) VALUES (%s, %s, %s)
-                             RETURNING id""", (section["id"], section["user_id"], trigger))
+        raise ServiceError(409, "I'm already working on this. Wait a moment and refresh.")
+    row = query_one(conn, """INSERT INTO core.section_runs (section_id, user_id, trigger, retry_of) VALUES (%s, %s, %s, %s)
+                             RETURNING id""", (section["id"], section["user_id"], trigger, retry_of))
     acc.log_activity(conn, "section_run_started", user=user, actor=actor, client=client, target_type="section",
                      target_id=section["id"], details={"trigger": trigger, "run_id": str(row["id"])})
     return {"run_id": row["id"], "section": section}

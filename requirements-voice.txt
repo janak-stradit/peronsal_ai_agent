@@ -1,0 +1,2 @@
+# The assistant's natural voice (optional). Then: python -m personal_ai.cli voice-setup
+piper-tts>=1.9,<2

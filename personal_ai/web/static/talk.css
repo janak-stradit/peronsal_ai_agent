@@ -1,0 +1,52 @@
+/* The Talk screen. Loaded after style.css and today.css. */
+.app.talk { background: var(--ink); color: #fff; height: 100dvh; min-height: 0; overflow: hidden; padding: 0; font-size: 17px; }
+.talk :focus-visible { outline: 3px solid var(--sun) !important; outline-offset: 3px !important; }
+.talk h1 { color: #fff; font-size: 28px; line-height: 1.15; }
+.talk > * { width: 100%; max-width: 560px; margin-inline: auto; padding-inline: 20px; }
+.talk-head { display: flex; justify-content: space-between; padding-top: max(12px, env(safe-area-inset-top)); }
+.talk-head > * { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0; border: 0; background: none; color: #fff; font: inherit; font-weight: 500; cursor: pointer; }
+.talk-head > :hover { color: #fff; text-decoration: underline; }
+.talk-main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; padding-block: 8px 14px; overflow-y: auto; }
+.talk-main > :not(.bird, .log) { flex: none; }
+.bird { position: relative; flex: 0 1 200px; min-height: 96px; width: 200px; margin: 0 auto; padding: 0; border: 0; background: none; display: grid; place-items: center; border-radius: 50%; }
+.app .bird:disabled { opacity: 1; cursor: default; } .bird:not(:disabled) { cursor: pointer; }
+.moods { height: 100%; aspect-ratio: 1; display: grid; place-items: center; max-width: 100%; } .moods > span { grid-area: 1 / 1; display: none; height: 80%; aspect-ratio: 1; }
+.moods .face { width: 100% !important; height: 100%; }
+.moods > [data-mood=happy] { display: block; }
+[data-state=thinking] .moods > span, [data-state=blocked] .moods > span { display: none; }
+[data-state=thinking] .moods > [data-mood=work], [data-state=blocked] .moods > [data-mood=sorry] { display: block; }
+.moods { position: relative; z-index: 1; }
+.ring { position: absolute; height: 104%; aspect-ratio: 1; border: 4px solid var(--sun); border-radius: 50%; opacity: 0; }
+.ring.two { height: 92%; }
+[data-state=listening] .ring { opacity: .4; } [data-state=listening] .ring.two { opacity: .8; }
+@keyframes ring { from { transform: scale(.9); } to { transform: scale(1); } }
+@keyframes talking { from { transform: translateY(0) rotate(-1.5deg); } to { transform: translateY(-5px) rotate(1.5deg); } }
+@media (prefers-reduced-motion: no-preference) {
+  [data-state=listening] .ring { animation: ring .9s ease-in-out infinite alternate; } [data-state=listening] .ring.two { animation-delay: .25s; }
+  [data-state=speaking] .moods { animation: talking .3s ease-in-out infinite alternate; }
+}
+.talk-status { text-align: center; } .talk-status p { margin-top: 4px; color: #C3D5D8; }
+.log { flex: 1 1 80px; min-height: 60px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 4px; scrollbar-color: #5B7B83 transparent; }
+.log > :first-child { margin-top: auto; }
+.log p { max-width: 88%; font-size: 18px; overflow-wrap: anywhere; } .log .you { align-self: flex-end; padding: 10px 16px; border-radius: 20px 20px 4px 20px; background: #2B4E57; font-size: 17px; } .log .you.live { opacity: .75; }
+.job { display: flex; align-items: center; gap: 10px; color: #C3D5D8; } .job svg, .done-card svg { width: 22px; height: 22px; flex: none; color: var(--sun); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.job a { color: #fff; text-decoration: underline; }
+#card:empty { display: none; }
+.ask-card, .done-card { border-radius: 20px; color: var(--ink); padding: 16px 18px; background: #fff; }
+.ask-card b, .done-card b { display: block; font-weight: 600; font-size: 19px; overflow-wrap: anywhere; }
+.ask-card div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; } .ask-card button { flex: 1 1 auto; min-height: 48px; }
+.done-card { display: flex; align-items: center; gap: 12px; background: #D8ECE6; } .app .done-card svg { color: var(--primary); } .done-card > span { flex: 1; min-width: 0; } .done-card .text-btn { min-height: 44px; }
+.talk-note { background: #2B4E57; border-radius: 14px; padding: 10px 16px; font-size: 15px; } .talk-note a { color: #fff; text-decoration: underline; }
+.talk-foot { padding-bottom: max(20px, env(safe-area-inset-bottom)); }
+.start, .call button { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; border: 0; font: inherit; font-weight: 600; cursor: pointer; }
+.talk-foot svg.i { width: 24px; height: 24px; }
+.start { min-height: 64px; border-radius: 32px; background: var(--sun); color: var(--ink); font-size: 20px; }
+.talk .small { margin-top: 12px; color: #C3D5D8; font-size: 14.5px; text-align: center; text-wrap: balance; }
+.call { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.call button { min-height: 60px; border-radius: 30px; background: #2B4E57; color: #fff; } .call [aria-pressed=true] { background: var(--sun); color: var(--ink); } .call .end { background: #FBE9E2; color: #8A3015; }
+.type { display: flex; gap: 10px; } .type input { flex: 1; min-width: 0; height: 54px; border: 0; border-radius: 18px; font-size: 17px; }
+.type button { min-height: 54px; padding: 0 22px; border: 0; border-radius: 18px; background: var(--sun); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+@media (max-height: 640px) {
+  .talk-main { gap: 10px; } .bird { flex-basis: 84px; min-height: 72px; width: 84px; } .talk h1 { font-size: 20px; } .talk-status p { font-size: 15px; margin-top: 0; }
+  .app .ask-card :is(.btn-main, .btn-line) { padding: 0 12px; } .ask-card, .done-card { padding: 12px 14px; } .ask-card div { margin-top: 10px; }
+}

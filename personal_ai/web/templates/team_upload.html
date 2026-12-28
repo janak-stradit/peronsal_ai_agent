@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "app_base.html" %}
 {% from "_icons.html" import icon %}
 {% block title %}Upload weekly work - {{ section.title }}{% endblock %}
 {% block content %}
@@ -36,7 +36,7 @@
             <td>{{ u.row_count }}</td><td class="nowrap">{{ u.created_at|dt }}</td>
             <td><form method="post" action="/team-reports/{{ section.id }}/uploads/{{ u.id }}/delete" class="inline"
                       onsubmit="return confirm('Remove this file?')"><input type="hidden" name="csrf" value="{{ csrf }}">
-              <button class="btn sm danger-outline" title="Remove">{{ icon("trash") }}</button></form></td></tr>
+              <button class="btn sm danger-outline" aria-label="Remove {{ u.filename }}">{{ icon("trash") }}</button></form></td></tr>
         {% else %}<tr><td colspan="6" class="empty">No files yet.</td></tr>{% endfor %}
         </tbody></table></div>
     </div>
