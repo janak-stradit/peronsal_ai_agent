@@ -1,0 +1,13 @@
+{% extends "app_base.html" %}
+{% block title %}{{ p.full_name }}{% endblock %}
+{% block content %}
+<div class="narrow">
+<div class="page-head"><div><h1>{{ p.full_name }}</h1><p>{{ [p.title, p.company]|select|join(", ") }}{% if p.title or p.company %}. {% endif %}Space: {{ space_names[p.space_id|string] }}</p></div></div>
+<div class="more-actions">{% if p.email %}<a class="btn-main" href="/desk/messages?to={{ p.email|urlencode }}&space={{ p.space_id }}">Write to them</a>{% endif %}
+<form method="post" action="/desk/people/{{ p.id }}/touch"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="on_day" value="{{ this_day }}"><button class="btn-line">We spoke today</button></form></div>
+<section><h2>Contact</h2>{% if touches %}<ul class="plain-list">{% for t in touches %}<li><span>{{ day_name(t.on_day)|upfirst }}</span><span>{{ t.note }}</span></li>{% endfor %}</ul>{% else %}<p>Nothing noted yet. I start counting quiet days from the first date.</p>{% endif %}
+<details class="fold"><summary>Note an earlier contact</summary><form method="post" action="/desk/people/{{ p.id }}/touch" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><div class="grid grid-2"><label class="field"><span>When?</span><input type="date" name="on_day" required max="{{ this_day }}"></label><label class="field"><span>What about?</span><input name="note" maxlength="300"></label></div><div><button class="btn-line">Save</button></div></form></details></section>
+<form method="post" action="/desk/people/{{ p.id }}/save" class="card"><div class="card-head"><h2>Details</h2></div><div class="card-body form"><input type="hidden" name="csrf" value="{{ csrf }}">{% include "_person_fields.html" %}<div><button class="btn-main">Save changes</button></div></div></form>
+<form method="post" action="/desk/people/{{ p.id }}/delete" onsubmit="return confirm('Delete this person and their contact notes?')"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn-line bad">Delete them</button></form>
+</div>
+{% endblock %}

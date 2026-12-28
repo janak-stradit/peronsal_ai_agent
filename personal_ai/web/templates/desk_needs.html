@@ -1,0 +1,14 @@
+{% extends "app_base.html" %}
+{% from "_need.html" import need %}
+{% block title %}Needs you{% endblock %}
+{% block content %}
+<div class="narrow">
+<div class="page-head"><div><h1>{% if items %}{{ items|length }} thing{{ 's need' if items|length > 1 else ' needs' }} you{% else %}Nothing needs you{% endif %}</h1>
+<p>{% if items %}The most urgent is first.{% else %}Tell me what you've promised and who matters to you, and I'll speak up in time.{% endif %}</p></div></div>
+{% if items %}<ul class="needs">{% for i in items %}{{ need(i, csrf) }}{% endfor %}</ul>
+{% else %}<p class="more-actions"><a class="btn-main" href="/desk/promises">Add a promise</a><a class="btn-line" href="/desk/memory">Tell me something</a></p>{% endif %}
+{% if quiet %}<details class="fold"><summary>Less important ({{ quiet|length }})</summary><p class="from">You often dismiss these, so I keep them here.</p><ul class="needs">{% for i in quiet %}{{ need(i, csrf) }}{% endfor %}</ul></details>{% endif %}
+{% if muted %}<section><h2>Switched off</h2>{% for key, label in muted.items() %}
+<form method="post" action="/desk/respond" class="line-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ key }}"><span>{{ label }}</span><button class="btn-quiet" name="state" value="unmute">Switch on</button></form>{% endfor %}</section>{% endif %}
+</div>
+{% endblock %}

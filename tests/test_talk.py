@@ -101,7 +101,7 @@ class WithoutModel(TalkBase):
         b = self.say("In Pune", a)
         self.assertEqual(b["card"]["title"], "Weather in Pune")
         self.assertIn("Could not find a place", self.say("Atlantis", a)["say"])
-        self.assertIn("left things", self.say("no", b)["say"])
+        self.assertIn("left it as it was", self.say("no", b)["say"])
         self.assertEqual(self.rows(), [])
 
     def test_switch_off_read_run_delete(self):
@@ -129,7 +129,7 @@ class WithoutModel(TalkBase):
 
     def test_unclear_words_and_note(self):
         a = self.say("purple monkey")
-        self.assertIn("I didn't get that", a["say"])
+        self.assertIn("I didn't catch that", a["say"])
         self.assertEqual(a["note"], talk.NOTE)
 
     def test_email_needs_a_confirmed_address(self):

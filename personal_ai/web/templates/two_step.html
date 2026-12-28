@@ -1,0 +1,25 @@
+{% extends "app_base.html" %}
+{% block title %}Two-step sign-in{% endblock %}
+{% block content %}
+<div class="narrow">
+{% if codes %}
+<div class="page-head"><div><h1>Two-step sign-in is on</h1><p>Save these recovery codes now. Each one signs you in once if you lose your phone, and I can't show them again.</p></div></div>
+<div class="card"><div class="card-body"><ul class="codes">{% for c in codes %}<li>{{ c }}</li>{% endfor %}</ul>
+<div class="more-actions"><button type="button" class="btn-main" data-copy="{{ codes|join('\n') }}">Copy them</button><a class="btn-line" href="/account">I've saved them</a></div></div></div>
+{% else %}
+<div class="page-head"><div><h1>Two-step sign-in</h1><p>After your password, you also type a code from your phone. Someone who steals your password still can't get in.</p></div></div>
+{% if error %}<p class="note bad" role="alert">{{ error }}</p>{% endif %}
+{% if secret %}
+<div class="card"><div class="card-body form">
+  <p>1. Open an authenticator app, such as Google Authenticator, Microsoft Authenticator or 1Password, and scan this.</p>
+  <img src="{{ qr }}" width="220" height="220" alt="QR code to scan with your authenticator app">
+  <p>On this phone already? <a href="{{ link }}">Open your authenticator app</a>, or type this key: <b class="letter">{{ secret }}</b></p>
+  <form method="post" action="/account/two-step/on" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <label class="field"><span>2. Type the 6-digit code it shows</span><input name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="7"></label>
+  <div><button class="btn-main">Switch it on</button></div></form></div></div>
+{% else %}
+<form method="post" action="/account/two-step/off" class="card"><div class="card-body form"><input type="hidden" name="csrf" value="{{ csrf }}"><p>It's on. To switch it off, or to move to a new phone, type a code first.</p>
+<label class="field"><span>Code from your app, or a recovery code</span><input name="code" autocomplete="one-time-code" required maxlength="12"></label><div><button class="btn-line bad">Switch it off</button></div></div></form>
+{% endif %}{% endif %}
+</div>
+{% endblock %}

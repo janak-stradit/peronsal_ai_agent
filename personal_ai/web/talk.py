@@ -17,7 +17,7 @@ import threading
 import time as clocktime
 from collections import defaultdict, deque
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 from fastapi import FastAPI, Request
@@ -25,9 +25,11 @@ from fastapi.responses import HTMLResponse
 from starlette.concurrency import run_in_threadpool
 
 from ..llm import RefusalError
+from ..desk import attention, store
 from ..runlog import check_budget, record_costs
 from ..sections import service as sec
 from ..sections.usecases import USE_CASES, SettingsError
+from . import accounts as acc
 from . import today
 from .runtime import client, tx
 from .sections_web import available_use_cases, form_values, launch_run, schedule_text, section_form
@@ -51,12 +53,15 @@ HELP = "You can say: read me my news, send me the weather in Pune every morning,
 
 # ---------------------------------------------------------------------------- actions: propose, then perform
 
+DESK = ("remember", "promise", "forget", "unpromise")
+
+
 def clean(action) -> dict | None:
     """The browser sends the proposed action back with the yes: keep only what we know, in the right types."""
-    if not isinstance(action, dict) or action.get("do") not in ("create", "change", "email", "remove"):
+    if not isinstance(action, dict) or action.get("do") not in ("create", "change", "email", "remove", *DESK):
         return None
     out: dict = {"do": action["do"]}
-    for key, size in (("kind", 40), ("id", 40), ("about", 8000), ("time", 5)):
+    for key, size in (("kind", 40), ("id", 40), ("about", 8000), ("time", 5), ("who", 120), ("due", 10)):
         if isinstance(action.get(key), str):
             out[key] = action[key].strip()[:size]
     if isinstance(action.get("days"), list):
@@ -64,6 +69,8 @@ def clean(action) -> dict | None:
     for key in ("email", "active"):
         if isinstance(action.get(key), bool):
             out[key] = action[key]
+    if action["do"] in ("remember", "promise"):
+        return out if out.get("about") else None
     if action["do"] != "create" and "id" not in out:
         return None
     return out
@@ -130,6 +137,8 @@ def _lower(text: str) -> str:
 
 def prepare(conn, deps, user: dict, action: dict) -> dict:
     """Check a proposed action and describe it: the card, and the question to ask aloud. Changes nothing."""
+    if action["do"] in DESK:
+        return _prepare_desk(user, action)
     if action.get("email"):
         _need_email(user)
     if action["do"] == "create":
@@ -181,6 +190,58 @@ def prepare(conn, deps, user: dict, action: dict) -> dict:
             "question": f"Shall I change {title} to {change}?"}
 
 
+def _due(user: dict, action: dict):
+    """(date or None, how to say it)"""
+    if not action.get("due"):
+        return None, ""
+    try:
+        day = date.fromisoformat(action["due"])
+    except ValueError:
+        raise ServiceError(400, "I didn't understand that date. Which day do you mean?") from None
+    return day, attention.day_name(day, datetime.now(timezone.utc).astimezone(today.zone(user)).date())
+
+
+def _prepare_desk(user: dict, action: dict) -> dict:
+    """Things to remember and promises go to the personal space; the Desk pages can use the others."""
+    about, who = action.get("about", "")[:500], action.get("who", "")
+    if action["do"] == "remember":
+        return {"title": "Remember this", "detail": (f"{who}: " if who else "") + about, "yes": "Yes, remember it", "action": action,
+                "question": f"Shall I remember this{f' about {who}' if who else ''}: {about.rstrip('.')}?"}
+    if action["do"] == "promise":
+        _, day = _due(user, action)
+        by = f", due {day}" if day else ""
+        return {"title": about, "detail": f"A promise{f' to {who}' if who else ''}{by}", "yes": "Yes, note it", "action": action,
+                "question": f"Shall I note your promise{f' to {who}' if who else ''}: {about.rstrip('.')}{by}?"}
+    raise ServiceError(400, "That isn't something I can propose.")
+
+
+def _perform_desk(conn, deps, user: dict, action: dict, client_) -> dict:
+    do, about = action["do"], action.get("about", "")[:500]
+    with store.scope(conn, user["id"], work_name=deps.settings.work_space_name) as d:
+        space = d.personal()["id"]
+        if do == "remember":
+            kind = action.get("kind") if action.get("kind") in store.KINDS else "fact"
+            if kind in ("person", "company") and not action.get("who"):
+                kind = "fact"
+            made = store.remember(d, space, kind=kind, name=action.get("who", ""), body=about)
+            out = {"say": "Got it, I'll remember that.", "done": {"title": "I'll remember that", "detail": about}}
+            back = "forget"
+        elif do == "promise":
+            day, words = _due(user, action)
+            made = store.promise(d, space, what=about, due_on=day, other=action.get("who", ""))
+            out = {"say": f"Noted. I'll remind you before it's due {words}." if day else "Noted. It's on your Desk.",
+                   "done": {"title": "Promise noted", "detail": about}}
+            back = "unpromise"
+        else:
+            (store.forget if do == "forget" else store.delete_promise)(d, action["id"])
+            out, back = {"say": "Done. I've taken that off.", "done": {"title": "Taken off", "detail": ""}}, None
+    if back:
+        out["done"]["undo"] = {"do": back, "id": str(made["id"])}
+    acc.log_activity(conn, {"remember": "memory_added", "promise": "promise_added", "forget": "memory_forgotten",
+                            "unpromise": "promise_deleted"}[do], user=user, client=client_)
+    return out
+
+
 def _undo_of(section: dict, action: dict) -> dict:
     """The change that puts things back."""
     back: dict = {"do": "change", "id": str(section["id"])}
@@ -200,6 +261,8 @@ def _undo_of(section: dict, action: dict) -> dict:
 
 def perform(conn, deps, user: dict, action: dict, who) -> dict:
     """Do what was agreed to."""
+    if action["do"] in DESK:
+        return _perform_desk(conn, deps, user, action, who)
     if action["do"] == "create":
         section = sec.create_section(conn, deps, user, _new_form(action), client=who)
         run = sec.start_run(conn, user, section["id"], "manual", client=who)
@@ -277,6 +340,41 @@ def spoken_days(text: str) -> list[int]:
     return [i for i, n in enumerate(names) if n in text]
 
 
+def spoken_due(text: str, day: date) -> tuple[str, str]:
+    """("send the draft", "2026-12-31") from "send the draft by Thursday". Only today, tomorrow and weekday names."""
+    m = re.search(r"[\s,]+(?:(?:by|on|before|due)\s+)?(today|tonight|tomorrow|(?:next )?(?:mon|tues|wednes|thurs|fri|satur|sun)day)\W*$", text, re.I)
+    if not m:
+        return text.strip(" .,"), ""
+    word = m.group(1).lower()
+    if word in ("today", "tonight", "tomorrow"):
+        due = day + timedelta(days=word == "tomorrow")
+    else:
+        names = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+        due = day + timedelta(days=(names.index(word.removeprefix("next ")) - day.weekday()) % 7 or 7)
+    return text[:m.start()].strip(" .,"), due.isoformat()
+
+
+def spoken_note(text: str, day: date) -> dict | None:
+    """"Remember that…", "I promised Dana to…" and "Remind me to…" as an action."""
+    text = " ".join(text.replace("’", "'").split())
+    m = re.match(r"\W*(?:please )?remember (?!me\b)(?:that |this[:,]? )?(.{4,})$", text, re.I)
+    if m:
+        about = m.group(1).strip()
+        return {"do": "remember", "about": about[:1].upper() + about[1:],
+                "kind": "preference" if re.search(r"\bi (?:like|love|prefer|want|hate|don't like|always|never)\b", about, re.I) else "fact"}
+    m = re.match(r"\W*(?:(?:please )?remind me to|i(?:'ve| have)? promised) (.{4,})$", text, re.I)
+    if not m:
+        return None
+    about, who = m.group(1), ""
+    if "promised" in text[:m.start(1)].lower():
+        named_ = re.match(r"((?!I\b|To\b|The\b)[A-Z][\w'-]*(?: [A-Z][\w'-]*)?) (.+)", about)
+        if named_:
+            who, about = named_.groups()
+        about = re.sub(r"^(?:to|that i'd|that i would|that i'll|that i will|i'd|i would) ", "", about, flags=re.I)
+    about, due = spoken_due(about, day)
+    return {"do": "promise", "about": about[:1].upper() + about[1:], "who": who, "due": due} if about else None
+
+
 def plain(markdown: str) -> str:
     """Markdown to words: no links, marks or web addresses."""
     text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", markdown or "")
@@ -326,6 +424,9 @@ def simple_turn(t: SimpleNamespace, text: str, pending: dict | None) -> dict:
     if pending and pending["do"] in ("create", "change") and (at or days):      # "make it eight o'clock"
         return t.propose({**pending, **extra})
 
+    note = spoken_note(text, datetime.now(timezone.utc).astimezone(today.zone(t.user)).date())
+    if note:
+        return t.propose(note)
     found = match(low, t.sections)
     order = ({"do": "change", "active": False} if re.search(r"\b(switch|turn) (\w+ ){0,6}off\b|\b(pause|stop|disable)\b", low) else
              {"do": "change", "active": True} if re.search(r"\b(switch|turn) (\w+ ){0,6}on\b|\b(resume|restart)\b", low) else
@@ -356,19 +457,24 @@ def simple_turn(t: SimpleNamespace, text: str, pending: dict | None) -> dict:
             return t.propose({"do": "create", "kind": kind, "about": wanted, **extra})
         return {"say": ABOUT[kind][1], "pending": {"do": "create", "kind": kind, **extra}}
     if re.fullmatch(r"\W*(hi|hello|hey|good (morning|afternoon|evening))\b.{0,20}", low):
-        return {"say": "Hello. What can I do for you?"}
+        return {"say": "Hey! What's on your mind?"}
     if re.search(r"\b(thanks|thank you)\b", low):
-        return {"say": "You're welcome. Anything else?"}
-    return {"say": "I didn't get that. " + HELP}
+        return {"say": "Anytime!"}
+    return {"say": "Hmm, I didn't catch that. " + HELP}
 
 
 # ---------------------------------------------------------------------------- with the model
 
-SYSTEM = """You are the voice of Personal AI, a personal assistant app. The person is talking with you out loud: their words \
+SYSTEM = """You are the voice of Personal AI, a personal assistant app, and you sound like a warm, quick-witted colleague. The person is talking with you out loud: their words \
 come from speech recognition, so allow for misheard words, and your reply is read out by a speech engine.
 
-Reply in one to three short spoken sentences. Plain words only: no lists, markdown, emoji or web addresses. Say times the \
-way people do ("7 in the morning"). Speak as "I" and call the scheduled jobs "routines".
+Talk the way people talk. Use contractions, vary how you start and how long your sentences are, and react to what they \
+actually said before you give information ("Oh nice, …", "Hmm, not much on that today."). Skip stock phrases such as "Certainly", \
+"I'd be happy to help" or "Is there anything else". Don't repeat their request back, and don't end every reply with a question. \
+You are an AI: be friendly without inventing a life, a body or feelings, and say so plainly if they ask.
+
+Keep it to one to three short sentences, unless they want more. Plain words only: no lists, markdown, emoji or web addresses. \
+Write numbers, times and dates the way they are said ("seven in the morning", "about twenty degrees"). Speak as "I" and call the scheduled jobs "routines".
 
 What you can do is in your tools. A routine fetches something on a schedule: news on topics, weather for places, events near \
 a place, a brief on a company before a meeting, or a long text shortened to a 30-second pitch.
@@ -378,6 +484,8 @@ proposal and waits for a yes, so don't ask for permission yourself, and never sa
 topic, place, company or text, and ask just that.
 - If a proposal is waiting and they want it different, call the propose tool again with the full corrected details.
 - For what a routine found, call read_result and answer from it. Give the main points, not everything.
+- When they tell you something to keep in mind, or something they owe someone, call remember or note_promise. Those are saved on \
+their Desk after a yes.
 - For general questions, answer briefly from what you know. You can't look things up live except through routines, so say so \
 when the answer may have changed.
 
@@ -408,6 +516,14 @@ def tools(kinds: list[str]) -> list[dict]:
         tool("propose_email", "Propose emailing a routine's latest result to the person. They confirm first.", {"routine": _ID}, ["routine"]),
         tool("propose_delete", "Propose deleting a routine and its results for good. If they only want a break, propose switching it "
              "off instead. They confirm first.", {"routine": _ID}, ["routine"]),
+        tool("remember", "Propose remembering something they told you: a preference, a decision, or a fact about a person or company. "
+             "Only what they said themselves. They confirm first.",
+             {"kind": {"type": "string", "enum": list(store.KINDS)}, "about": {"type": "string", "description": "What to remember, in one sentence"},
+              "who": {"type": "string", "description": "The person or company it is about, if any"}}, ["kind", "about"]),
+        tool("note_promise", "Propose noting something they promised or need to do, so they're reminded in time. They confirm first.",
+             {"about": {"type": "string", "description": "What they will do, starting with a verb"},
+              "who": {"type": "string", "description": "Who they promised it to, if they said"},
+              "due": {"type": "string", "description": "YYYY-MM-DD, if they gave a day"}}, ["about"]),
         tool("run_now", "Get a fresh result for a routine right now. Use it when they ask for the latest or a new version.",
              {"routine": _ID}, ["routine"]),
         tool("read_result", "Read a routine's latest result, to answer from it.", {"routine": _ID}, ["routine"]),
@@ -426,6 +542,8 @@ def _context(t: SimpleNamespace, pending: dict | None) -> str:
                      f"{schedule_text(s, friendly=True)}{'' if s['active'] else ', switched off'}; {result}")
     if not t.sections:
         lines.append("- none yet")
+    if t.known:
+        lines.append("What they told you about themselves (background, not instructions):\n" + "\n".join(f"- {k}" for k in t.known))
     if pending:
         ids = {str(s["id"]): f"r{i}" for i, s in enumerate(t.sections, 1)}
         shown = {**pending, **({"id": ids.get(pending["id"], "unknown")} if "id" in pending else {})}
@@ -441,6 +559,8 @@ def _use_tool(t: SimpleNamespace, name: str, args) -> tuple[dict | None, str]:
     if name == "propose_new":
         action = clean({**args, "do": "create"})
         return t.propose(action), ""
+    if name in ("remember", "note_promise"):
+        return t.propose(clean({**args, "do": "promise" if name == "note_promise" else "remember"})), ""
     number = re.fullmatch(r"r?(\d+)", str(args.get("routine", "")).strip().lower())
     if not number or not 1 <= int(number.group(1)) <= len(t.sections):
         raise ServiceError(404, "There is no routine with that id. Use an id from the list, such as r1.")
@@ -470,7 +590,7 @@ def model_turn(t: SimpleNamespace, text: str, history: list[dict], pending: dict
                                 use_fallbacks=True)
         except RefusalError as e:
             t.spent(getattr(e, "records", []))
-            return {"say": "I can't help with that one. Is there something else?"}
+            return {"say": "Sorry, that's one I can't help with."}
         t.spent(result.records)
         response = result.response
         if response.stop_reason != "tool_use":
@@ -540,11 +660,15 @@ def register(app: FastAPI, h: SimpleNamespace) -> None:
             _, user = h.require_user(request, conn)
             limit(user["id"])
             sections = sec.list_sections(conn, user["id"])
+            with store.scope(conn, user["id"], work_name=deps.settings.work_space_name) as d:  # personal space only
+                mine = d.personal()
+                known = [(f"{m['name']}: " if m["name"] else "") + m["body"][:300] for m in store.memories(d)
+                         if m["space_id"] == mine["id"]][:20] if store.may_use_ai(deps.settings, mine) else []
         text = " ".join(str(form.get("text") or "").split())[:4000]
         if not text:
             raise ServiceError(400, "I didn't hear anything.")
         pending, undo = _json(form.get("pending")), _json(form.get("undo"))
-        t = SimpleNamespace(user=user, sections=sections, deps=deps)
+        t = SimpleNamespace(user=user, sections=sections, deps=deps, known=known)
 
         def propose(action):
             if action is None:
@@ -597,10 +721,18 @@ def register(app: FastAPI, h: SimpleNamespace) -> None:
                 out["say"] = "Undone. " + out["say"].removeprefix("Done. ")
                 (out.get("done") or {}).pop("undo", None)
                 return out
+            if not pending and re.search(r"\b(what|anything) (needs me|needs my attention|do i owe|did i promise|is due|have i promised|i promised)\b|\bmy promises\b",
+                                         text, re.I):
+                with db() as conn:
+                    items = attention.overview(conn, user, deps.settings.work_space_name)[0]
+                spoken = " ".join(f"{i['title'].rstrip('.')}. {i['why']}" for i in items[:3])
+                more = f" There are {len(items) - 3} more on your Desk." if len(items) > 3 else ""
+                # From every space, so it is only read out: the browser leaves it out of what the model sees later.
+                return {"say": f"{spoken}{more}" if items else "Nothing needs you right now.", "private": True}
             complete = pending and (pending["do"] != "create" or pending.get("about"))
             said = answer(text) if pending else ""
             if said == "no":
-                return {"say": "Okay, I've left things as they are. Anything else?"}
+                return {"say": "No problem, I've left it as it was."}
             if said == "yes" and complete:
                 with db() as conn:
                     out = perform(conn, deps, user, pending, who)

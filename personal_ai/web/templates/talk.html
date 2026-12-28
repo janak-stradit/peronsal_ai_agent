@@ -11,9 +11,10 @@
   <link rel="stylesheet" href="/static/talk.css">
   {% include "_pwa_head.html" %}
   <script src="/static/app.js" defer></script>
+  <script src="/static/voice.js" defer></script>
   <script src="/static/talk.js" defer></script>
 </head>
-<body class="app talk" data-state="ready" data-name="{{ first_name }}">
+<body class="app talk" data-state="ready" data-name="{{ first_name }}"{% if own_voice() %} data-own-voice{% endif %}>
 <header class="talk-head">
   <a href="/dashboard">{{ icon("arrow-left") }}Today</a>
   <button type="button" id="mode">Type instead</button>

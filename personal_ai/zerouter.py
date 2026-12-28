@@ -1,4 +1,11 @@
-"""ZeRouter (OpenAI-compatible /chat/completions) behind the same interface as the Anthropic client.
+"""ZeRouter behind the same interface as the Anthropic client.
+
+GPT and Gemini models go through its OpenAI-compatible /chat/completions, Claude and Kimi models through its
+Anthropic-compatible address with the official SDK. On 28 December 2026 ZeRouter refused its Claude models to any program
+but Claude Code (HTTP 403), so the default is a GPT model. When the chosen model is refused or has no capacity, the call
+goes to the backup model instead.
+
+For that second path:
 
 `ZerouterClient().messages.create(**params)` accepts the Messages-API parameters LLM.create sends
 (model, max_tokens, system, messages, output_config) and returns an object shaped like a Message
@@ -10,12 +17,14 @@ is False for it) and refusal fallbacks.
 from __future__ import annotations
 
 import json
+import logging
 import time
 import urllib.error
 import urllib.request
 from types import SimpleNamespace as NS
 from typing import Any
 
+log = logging.getLogger("personal_ai.llm")
 STOP_REASONS = {"stop": "end_turn", "length": "max_tokens", "content_filter": "refusal",
                 "tool_calls": "tool_use", "function_call": "tool_use"}
 RETRY_STATUS = {408, 409, 429, 500, 502, 503, 504}
@@ -40,17 +49,48 @@ def _text_of(content: Any) -> str:
     return "\n\n".join(parts)
 
 
+def _message(m: dict) -> list[dict]:
+    """One Messages-API message as chat messages: tool calls and their results are written differently there."""
+    def get(block, key):
+        return block.get(key) if isinstance(block, dict) else getattr(block, key, None)
+    blocks = m["content"] if isinstance(m["content"], list) else []
+    results = [{"role": "tool", "tool_call_id": get(b, "tool_use_id"),
+                "content": ("Error: " if get(b, "is_error") else "") + _text_of(get(b, "content") or "")} for b in blocks if get(b, "type") == "tool_result"]
+    calls = [{"id": get(b, "id"), "type": "function", "function": {"name": get(b, "name"), "arguments": json.dumps(get(b, "input"))}}
+             for b in blocks if get(b, "type") == "tool_use"]
+    text = _text_of(m["content"])
+    if calls:
+        return [{"role": "assistant", "content": text or None, "tool_calls": calls}]
+    return results + ([{"role": m["role"], "content": text}] if text or not results else [])
+
+
+def _tool_calls(msg: dict) -> list[NS]:
+    out = []
+    for c in msg.get("tool_calls") or []:
+        f = c.get("function") or {}
+        try:
+            args = json.loads(f.get("arguments") or "{}")
+        except ValueError:
+            args = None  # the caller tells the model that its input was not understood
+        out.append(NS(type="tool_use", id=c.get("id"), name=f.get("name"), input=args))
+    return out
+
+
 def to_openai(params: dict, *, send_effort: bool) -> dict:
-    if params.get("tools"):
-        raise ValueError("Tools (such as web search) are not supported with LLM_PROVIDER=zerouter. "
+    tools = params.get("tools") or []
+    if any("input_schema" not in t for t in tools):
+        raise ValueError("Server-side tools (such as web search) are not supported with LLM_PROVIDER=zerouter. "
                          "Set WEB_SEARCH=false or use the anthropic provider.")
     messages = []
     if params.get("system"):
         messages.append({"role": "system", "content": _text_of(params["system"])})
     for m in params["messages"]:
-        messages.append({"role": m["role"], "content": _text_of(m["content"])})
+        messages.extend(_message(m))
     body: dict[str, Any] = {"model": params["model"], "messages": messages,
                             "max_completion_tokens": params.get("max_tokens", 16000)}
+    if tools:
+        body["tools"] = [{"type": "function", "function": {"name": t["name"], "description": t.get("description", ""),
+                                                           "parameters": t["input_schema"]}} for t in tools]
     oc = params.get("output_config") or {}
     fmt = oc.get("format")
     if fmt and fmt.get("type") == "json_schema":
@@ -68,12 +108,15 @@ def from_openai(data: dict, model: str) -> NS:
     text = msg.get("content") or ""
     refusal = msg.get("refusal")
     stop = "refusal" if refusal else STOP_REASONS.get(finish, "end_turn")
+    calls = _tool_calls(msg)
+    if calls and stop == "end_turn":
+        stop = "tool_use"
     usage = data.get("usage") or {}
     cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
     return NS(
         id=data.get("id"), model=data.get("model", model), stop_reason=stop,
         stop_details=NS(category="provider", explanation=refusal or finish) if stop == "refusal" else None,
-        content=[NS(type="text", text=text, citations=None)],
+        content=([NS(type="text", text=text, citations=None)] if text or not calls else []) + calls,
         usage=NS(input_tokens=(usage.get("prompt_tokens") or 0) - cached,
                  output_tokens=usage.get("completion_tokens") or 0,
                  cache_read_input_tokens=cached, cache_creation_input_tokens=0, server_tool_use=None),
@@ -86,6 +129,63 @@ class _Messages:
 
     def create(self, **params) -> NS:
         return self._client.complete(params)
+
+
+BACKUP_FOR = 300  # seconds to stay with the backup before trying the chosen model again
+# ZeRouter's published rates (Dec 2026), USD per 1M tokens. It lists no cache rates: cached input is counted at the full rate.
+ROUTER_PRICES = {"gpt-6-sol": (0.11, 0.57), "gemini-4-hydrogen": (0.34, 1.68), "claude-opus-5-6": (1.11, 5.57), "claude-opus-5-5": (1.11, 5.57), "claude-sonnet-5-6": (0.56, 2.78),
+                 "claude-sonnet-5-5": (0.56, 2.78)}
+DEFAULT_MODEL = "gpt-6-sol"
+
+
+def speaks_anthropic(model: str) -> bool:
+    return model.startswith(("claude-", "kimi-"))
+
+
+def _refused(error: Exception) -> bool:
+    """This model can't be had now, though the key and the request are fine."""
+    status = getattr(error, "status", None) or getattr(error, "status_code", None)
+    return status == 404 or (status == 429 and "capacity" in str(error)) or (status == 403 and "unsupported_client" in str(error))
+
+
+class RouterClient:
+    """Sends each call down the path that fits its model. Used like anthropic.Anthropic()."""
+
+    def __init__(self, *, api_key: str, base_url: str, backup: str = "", timeout: float = 300, max_retries: int = 2):
+        if not api_key:
+            raise ValueError("ZEROUTER_API_KEY is not set")
+        import anthropic
+        self.backup = backup
+        self._how = {"api_key": api_key, "base_url": base_url, "backup": backup, "timeout": timeout, "max_retries": max_retries}
+        # The SDK adds /v1 itself. ZeRouter reads the key as a bearer token; X-Api-Key is removed so that an
+        # ANTHROPIC_API_KEY in the environment is never sent to ZeRouter.
+        self.claude = anthropic.Anthropic(auth_token=api_key, base_url=base_url.rstrip("/").removesuffix("/v1"), timeout=timeout,
+                                          max_retries=max_retries, default_headers={"X-Api-Key": anthropic.Omit()})
+        self.other = ZerouterClient(api_key=api_key, base_url=base_url, timeout=timeout, max_retries=max_retries)
+        self.messages = _Messages(self)
+
+    def with_options(self, **changes) -> "RouterClient":
+        return RouterClient(**{**self._how, **changes})
+
+    _unavailable: dict[str, float] = {}  # model -> when it was last refused; shared, because each request makes a client
+
+    def complete(self, params: dict):
+        model = params["model"]
+        if not self.backup or model == self.backup:
+            return self._send(params)
+        if time.monotonic() - self._unavailable.get(model, -BACKUP_FOR) < BACKUP_FOR:
+            return self._send({**params, "model": self.backup})
+        try:
+            return self._send(params)
+        except Exception as e:
+            if not _refused(e):
+                raise
+            log.warning("ZeRouter: %s is not available (%s), using %s", model, str(e)[:160], self.backup)
+            self._unavailable[model] = time.monotonic()
+            return self._send({**params, "model": self.backup})
+
+    def _send(self, params: dict):
+        return self.claude.messages.create(**params) if speaks_anthropic(params["model"]) else self.other.complete(params)
 
 
 class ZerouterClient:
@@ -108,7 +208,7 @@ class ZerouterClient:
                     return json.loads(resp.read().decode("utf-8"))
             except urllib.error.HTTPError as e:
                 err = ZerouterError(e.code, e.read().decode("utf-8", errors="replace"))
-                if e.code not in RETRY_STATUS or attempt == self.max_retries:
+                if e.code not in RETRY_STATUS or _refused(err) or attempt == self.max_retries:
                     raise err from None
                 retry_after = e.headers.get("retry-after")
                 time.sleep(float(retry_after) if retry_after and retry_after.isdigit() else 2 ** attempt * 2)

@@ -10,13 +10,26 @@ from ..delivery import markdown_fragment
 from ..llm import RefusalError
 from ..runlog import record_costs
 from ..web import accounts as acc
-from . import gateway
+from . import gateway, ops
 from .service import Deps
 from .usecases import USE_CASES
 
 log = logging.getLogger("personal_ai.sections")
 AGENT = "sections"
 SYSTEM_ACTOR = {"id": None, "email": "scheduler"}
+
+
+def _preferences(conn, deps: Deps, reader: dict | None) -> str:
+    """What the reader told the assistant about how they like things: only from their personal space, and only if allowed."""
+    if not reader:
+        return ""
+    from ..desk import store
+    with store.scope(conn, reader["id"], work_name=deps.settings.work_space_name) as d:
+        space = d.personal()
+        found = [m["body"] for m in store.memories(d, kind="preference") if m["space_id"] == space["id"]][:10] \
+            if store.may_use_ai(deps.settings, space) else []
+    return "\n\nHow the reader likes things (follow this where it fits, but keep the required format):\n" + \
+        "\n".join(f"- {b[:300]}" for b in found) if found else ""
 
 
 def _summarize(conn, deps: Deps, uc, section: dict, data: dict, reader: dict, run_id) -> tuple[str, dict, list[str]]:
@@ -26,6 +39,7 @@ def _summarize(conn, deps: Deps, uc, section: dict, data: dict, reader: dict, ru
     prompt = uc.llm_prompt(section["settings"], data, reader)
     if prompt is None or deps.llm_factory is None:
         return plain, info, []
+    system = prompt[0] + _preferences(conn, deps, reader)
     model = deps.settings.model_writer if uc.kind in ("news", "team", "pitch") else deps.settings.model_filter
     try:
         llm = deps.llm_factory()
@@ -33,7 +47,7 @@ def _summarize(conn, deps: Deps, uc, section: dict, data: dict, reader: dict, ru
         schema = uc.schema_for(section["settings"]) if hasattr(uc, "schema_for") else uc.output_schema
         if schema:
             output_config["format"] = {"type": "json_schema", "schema": schema}
-        result = llm.create(model=model, system=prompt[0], max_tokens=uc.max_tokens,
+        result = llm.create(model=model, system=system, max_tokens=uc.max_tokens,
                             messages=[{"role": "user", "content": prompt[1]}], output_config=output_config)
     except RefusalError as e:
         records = getattr(e, "records", [])
@@ -41,6 +55,8 @@ def _summarize(conn, deps: Deps, uc, section: dict, data: dict, reader: dict, ru
         return plain, info, [f"AI summary declined ({e.category}); showing the plain briefing."]
     except Exception as e:  # no credit, no key, network: the user still gets the data
         return plain, info, [f"AI summary unavailable ({type(e).__name__}: {str(e)[:160]}); showing the plain briefing."]
+    if deps.settings.llm_provider == "zerouter":  # its backup model may have answered
+        model = getattr(result.response, "model", None) or model
     info.update(model=model, tokens_in=sum(r.input_tokens for r in result.records),
                 tokens_out=sum(r.output_tokens for r in result.records),
                 cost_usd=record_costs(conn, run_id=None, agent=AGENT, records=result.records))
@@ -92,15 +108,15 @@ def email_briefing(deps: Deps, section: dict, owner: dict, markdown: str, when: 
     return deps.send_mail(to=owner["email"], subject=subject, body=body, html=html)
 
 
-def _deliver(deps: Deps, section: dict, owner: dict, markdown: str) -> str:
+def _deliver(conn, deps: Deps, section: dict, owner: dict, markdown: str, run: dict) -> str:
     if section["channel"] != "email":
         return "app"
-    return email_briefing(deps, section, owner, markdown)
+    return ops.email_once(conn, run["retry_of"] or run["id"], lambda: email_briefing(deps, section, owner, markdown))
 
 
 def run_section(conn, deps: Deps, run_id) -> dict:
     """Fill in a run created by service.start_run. Commits as it goes (the caller passes its own connection)."""
-    run = query_one(conn, "SELECT id, section_id, trigger FROM core.section_runs WHERE id = %s", (run_id,))
+    run = query_one(conn, "SELECT id, section_id, trigger, retry_of FROM core.section_runs WHERE id = %s", (run_id,))
     section = query_one(conn, """SELECT id, user_id, use_case, title, settings, channel FROM core.sections
                                  WHERE id = %s""", (run["section_id"],))
     owner = acc.get_user(conn, section["user_id"])
@@ -113,11 +129,16 @@ def run_section(conn, deps: Deps, run_id) -> dict:
             fetched = uc.collect(conn, section, owner, deps)
         else:
             fetched = gateway.fetch(conn, deps.providers(uc.kind), uc.request(section["settings"]))
+        ops.clear_retry(conn, section["id"])
         conn.commit()  # keep provider usage and cache even if a later step fails
         markdown, info, llm_warnings = _summarize(conn, deps, uc, section, fetched.data, owner, run_id)
         warnings = fetched.warnings + llm_warnings
         try:
-            delivered = _deliver(deps, section, owner, markdown)
+            delivered = _deliver(conn, deps, section, owner, markdown, run)
+        except ops.AlreadyEmailed as e:
+            delivered = "email"
+            if e.status != "sent":
+                delivered, warnings = "app", warnings + ["I couldn't tell whether an earlier email arrived, so I didn't send it twice."]
         except Exception as e:
             delivered, warnings = "app", warnings + [f"Email could not be sent ({str(e)[:160]}); result kept in the app."]
         status = "partial" if llm_warnings or delivered == "app" and section["channel"] == "email" else "succeeded"

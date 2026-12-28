@@ -5,8 +5,7 @@ Providers
   aws       - Claude Platform on AWS (Anthropic-operated, IAM + AWS billing, full feature set).
               Needs `pip install "anthropic[aws]"`, AWS credentials, AWS_REGION, ANTHROPIC_AWS_WORKSPACE_ID.
   bedrock   - Amazon Bedrock (Mantle). No web search tool and no server-side fallbacks there.
-  zerouter  - ZeRouter, an OpenAI-compatible router (ZEROUTER_API_KEY, ZEROUTER_API_BASE,
-              ZEROUTER_LLM_MODEL). No web search tool and no server-side fallbacks there.
+  zerouter  - ZeRouter, a third-party router (ZEROUTER_API_KEY, ZEROUTER_API_BASE, ZEROUTER_LLM_MODEL). No web search tool and no server-side fallbacks there.
 """
 from __future__ import annotations
 
@@ -72,13 +71,16 @@ class CallResult:
 
 def make_client(settings: Settings):
     if settings.llm_provider == "zerouter":
-        from .zerouter import ZerouterClient
+        from .zerouter import ROUTER_PRICES, RouterClient
+        for model, (cost_in, cost_out) in ROUTER_PRICES.items():
+            PRICES[model] = {"in": cost_in, "out": cost_out, "cache_write": cost_in, "cache_read": cost_in}
         if settings.zerouter_price_in is not None and settings.zerouter_price_out is not None:
             for model in {settings.model_filter, settings.model_writer}:
                 PRICES[model] = {"in": settings.zerouter_price_in, "out": settings.zerouter_price_out,
                                  "cache_write": settings.zerouter_price_in,
                                  "cache_read": settings.zerouter_price_in}
-        return ZerouterClient(api_key=settings.zerouter_api_key, base_url=settings.zerouter_api_base)
+        return RouterClient(api_key=settings.zerouter_api_key, base_url=settings.zerouter_api_base,
+                            backup=settings.zerouter_backup)
     import anthropic
     if settings.llm_provider == "anthropic":
         return anthropic.Anthropic()
@@ -143,7 +145,9 @@ class LLM:
         if final.stop_reason == "pause_turn":
             raise RuntimeError(f"{model}: turn still paused after {MAX_PAUSE_RESUMES} resumes")
 
-        records = [_record(model, r.usage) for r in responses]
+        # The router may have answered with its backup model, which has its own price.
+        routed = self.settings.llm_provider == "zerouter"
+        records = [_record(r.model if routed and getattr(r, "model", None) in PRICES else model, r.usage) for r in responses]
         if final.stop_reason == "refusal":
             details = getattr(final, "stop_details", None)
             err = RefusalError(model, getattr(details, "category", None), getattr(details, "explanation", None))

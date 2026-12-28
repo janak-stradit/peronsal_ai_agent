@@ -1,0 +1,14 @@
+{% extends "app_base.html" %}
+{% block title %}Think{% endblock %}
+{% set v = v or {} %}
+{% block content %}
+<div class="narrow">
+<div class="page-head"><div><h1>Think it through</h1><p>I push back, so you decide with your eyes open. I use what I know in one space only.</p></div></div>
+{% if not ai_works %}<p class="note">AI goes through ZeRouter at the moment and I don't send your spaces there, so these are switched off.</p>{% endif %}
+<form method="post" action="/desk/think" class="card"><div class="card-body form"><input type="hidden" name="csrf" value="{{ csrf }}">
+<fieldset class="pick"><legend>What should I do?</legend>{% for k, t in tools.items() %}<label class="tick"><input type="radio" name="tool" value="{{ k }}" required {% if (v.tool or "contrarian") == k %}checked{% endif %}> <span><b>{{ t[0] }}</b><br>{{ t[1] }}</span></label>{% endfor %}</fieldset>
+<label class="field"><span>Tell me about it</span><textarea name="question" rows="5" required maxlength="6000">{{ v.question }}</textarea></label>{% include "_space_field.html" %}<div><button class="btn-main">Think with me</button></div></div></form>
+{% for t in rows %}<article class="card" {% if loop.first %}id="latest"{% endif %}><div class="card-head"><div><h2>{{ tools[t.tool][0] }}</h2><p>{{ t.question|truncate(160) }}</p></div></div><div class="card-body"><div class="prose">{{ t.answer|md }}</div>
+<form method="post" action="/desk/think/{{ t.id }}/useful" class="more-actions"><input type="hidden" name="csrf" value="{{ csrf }}">{% if t.useful is none %}<button class="btn-quiet">Useful</button><button class="btn-quiet" formaction="/desk/think/{{ t.id }}/not-useful">Not useful</button>{% else %}<span class="badge ok">{{ "Useful" if t.useful else "Not useful" }}</span>{% endif %}<button class="btn-quiet" formaction="/desk/think/{{ t.id }}/delete">Delete</button></form></div></article>{% endfor %}
+</div>
+{% endblock %}

@@ -79,10 +79,13 @@ class Push(SectionsTestBase):
         self.assertEqual(self.due(), 2)
         self.assertEqual(self.sent, [("a", "2 things are ready")])
 
-    def test_a_failure_is_told_too(self):
+    def test_a_failure_is_told_once_the_retries_are_used_up(self):
         self.create(topics=f"topic {self.user['id']}")   # not in the cache
         self.on()
         self.news.error = "HTTP 500"
+        for _ in range(3):  # it tries again by itself first, without bothering anyone
+            self.due()
+            self.assertEqual(self.sent, [])
         self.due()
         self.assertEqual(self.sent, [("a", "Something didn't work")])
 

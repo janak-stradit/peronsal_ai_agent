@@ -142,6 +142,48 @@ def cmd_push_key(args, settings, conn) -> int:
     return 0
 
 
+def cmd_voice_setup(args, settings, conn) -> int:
+    from .web.voice import VOICES, download
+    name = args.voice or settings.voice_name
+    if name not in VOICES:
+        print(f"Choose one of: {', '.join(VOICES)}", file=sys.stderr)
+        return 2
+    print(f"Voice ready: {download(name)}\nRestart the app to use it (VOICE_NAME={name}).")
+    return 0
+
+
+def cmd_two_step_off(args, settings, conn) -> int:
+    """For someone who lost both their phone and their recovery codes. Make sure it is really them first."""
+    from .web import accounts as acc, twostep
+    user = acc.get_user_by_email(conn, args.email)
+    if user is None:
+        print("There is no account with that email.", file=sys.stderr)
+        return 2
+    twostep.turn_off(conn, user["id"])
+    acc.log_activity(conn, "two_step_off", user=user, actor={"id": None, "email": "cli"})
+    conn.commit()
+    print("Two-step sign-in is off for that account.")
+    return 0
+
+
+def cmd_backup(args, settings, conn) -> int:
+    from . import backup
+    file = backup.make(settings)
+    print(f"Backup written: {file} ({file.stat().st_size / 1024:.0f} KB)")
+    return 0
+
+
+def cmd_backup_check(args, settings, conn) -> int:
+    from . import backup
+    r = backup.check(settings)
+    print(f"Restored {r['file'].name} in {r['seconds']} s: {r['tables']} tables, {r['rows']} rows, {r['policies']} separation rules.")
+    if r["missing"]:
+        print("Missing tables: " + ", ".join(r["missing"]))
+    for t, (was, now) in r["fewer"].items():
+        print(f"{t}: {was} rows in the backup, {now} now (normal if they were added since)")
+    return 1 if r["missing"] or not r["policies"] else 0
+
+
 def cmd_run_due(args, settings, conn) -> int:
     """Run sections that are due now (for Task Scheduler / cron when the web server's scheduler is off)."""
     from .db import connect as db_connect
@@ -199,6 +241,15 @@ def main(argv: list[str] | None = None) -> int:
 
     pk = sub.add_parser("push-key", help="make the key that notifications need")
     pk.set_defaults(fn=cmd_push_key)
+
+    vs = sub.add_parser("voice-setup", help="download the assistant's natural voice")
+    vs.add_argument("--voice")
+    vs.set_defaults(fn=cmd_voice_setup)
+    ts = sub.add_parser("two-step-off", help="switch two-step sign-in off for someone who lost their phone")
+    ts.add_argument("--email", required=True)
+    ts.set_defaults(fn=cmd_two_step_off)
+    sub.add_parser("backup", help="back up the database, keeping 14 days").set_defaults(fn=cmd_backup)
+    sub.add_parser("backup-check", help="prove the newest backup can be restored").set_defaults(fn=cmd_backup_check)
 
     args = p.parse_args(argv)
     if args.cmd in {"watch", "feeds"} and args.action in {"add", "remove", "disable"} and not args.name:

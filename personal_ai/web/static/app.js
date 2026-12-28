@@ -17,7 +17,7 @@
   // Results on the way: refresh, but never while someone is typing or listening.
   if (document.body.dataset.running) setInterval(function () {
     var ask = $('ask'), at = document.activeElement;
-    var busy = (ask && ask.value) || (at && at.matches('input, textarea, select')) || (window.speechSynthesis && speechSynthesis.speaking);
+    var busy = (ask && ask.value) || (at && at.matches('input, textarea, select')) || (read && read.textContent === 'Stop reading');
     var url = new URL(location.href); url.searchParams.delete('msg');
     if (!busy && navigator.onLine) location.replace(url);
   }, 4000);
@@ -57,28 +57,27 @@
     body.after(b);
   });
 
-  // Read it to me: the device's own voice, one part at a time (long texts get cut off otherwise).
+  // On phones the second row of links scrolls: start with the current one in view.
+  var here = document.querySelector('.admin-nav [aria-current]');
+  if (here) here.parentNode.scrollLeft = here.offsetLeft - 20;
+
+  // Read it to me.
   var read = $('readAloud');
-  if (read && window.speechSynthesis) {
+  if (read && window.Voice && Voice.can) {
     var reading = false;
     read.hidden = false;
-    var stop = function () { reading = false; speechSynthesis.cancel(); read.textContent = 'Read it to me'; };
+    var stop = function () { reading = false; Voice.stop(); read.textContent = 'Read it to me'; };
     read.addEventListener('click', function () {
       if (reading) { stop(); return; }
       var parts = [];
       document.querySelectorAll('[data-read]').forEach(function (el) {
         var lines = el.querySelectorAll('h2, h3, p, li');
-        (lines.length ? Array.from(lines) : [el]).forEach(function (l) { var t = l.textContent.trim(); if (t) parts.push(t); });
+        (lines.length ? Array.from(lines) : [el]).forEach(function (l) { var t = l.textContent.trim(); if (t) parts.push(/[.!?:]$/.test(t) ? t : t + '.'); });
       });
-      reading = true; read.textContent = 'Stop reading'; speechSynthesis.cancel();
-      parts.forEach(function (t, i) {
-        var u = new SpeechSynthesisUtterance(t);
-        u.lang = 'en';
-        if (i === parts.length - 1) u.onend = stop;
-        speechSynthesis.speak(u);
-      });
+      reading = true; read.textContent = 'Stop reading';
+      Voice.unlock().then(function () { if (reading) Voice.speak(parts.join(' '), stop); });
     });
-    window.addEventListener('pagehide', function () { speechSynthesis.cancel(); });
+    window.addEventListener('pagehide', function () { Voice.stop(); });
   }
 
   // Install.

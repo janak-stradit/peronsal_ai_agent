@@ -1,6 +1,7 @@
 {% extends "app_base.html" %}
 {% from "_assistant.html" import face %}
 {% from "_icons.html" import icon %}
+{% from "_need.html" import need %}
 {% from "_weather.html" import weather_cards %}
 {% from "_events.html" import event_cards %}
 {% block title %}Today{% endblock %}
@@ -17,6 +18,12 @@
       <button type="button" class="btn-line" id="readAloud" hidden>Read it to me</button>
     </div>
   </section>
+
+  {% if needs %}<section aria-label="Needs you">
+    <h2 class="needs-title">{{ needs|length }} thing{{ 's need' if needs|length > 1 else ' needs' }} you</h2>
+    <ul class="needs">{% for i in needs[:3] %}{{ need(i, csrf, "dashboard") }}{% endfor %}</ul>
+    {% if needs|length > 3 %}<p><a href="/desk">See all {{ needs|length }}</a></p>{% endif %}
+  </section>{% endif %}
 
   <form class="ask" action="/ask" method="get">
     <label for="ask">What can I do for you?</label>

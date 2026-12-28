@@ -12,6 +12,7 @@ from fastapi.responses import HTMLResponse, Response
 from markupsafe import Markup
 
 from ..delivery import markdown_fragment
+from ..sections import ops
 from ..sections import service as sec
 from ..sections import team_report as team
 from ..sections.runner import run_section
@@ -565,19 +566,27 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
         with tx(request) as conn:
             _, admin = h.require_admin(request, conn)
             rows = sec.list_all_runs(conn, status=status or None, limit=51, offset=(page - 1) * 50)
-            usage = sec.provider_usage(conn, days=7)
-        return h.render(request, "admin_runs.html", user=admin, rows=rows[:50], has_next=len(rows) > 50, page=page,
+            usage, stopped = sec.provider_usage(conn, days=7), ops.is_stopped(conn)
+        return h.render(request, "admin_runs.html", stopped=stopped, user=admin, rows=rows[:50], has_next=len(rows) > 50, page=page,
                         run_status=status, usage=usage)
 
     @app.post("/admin/runs/kill-switch", include_in_schema=False)
     async def admin_kill_switch(request: Request):
-        from ..db import execute
         await h.read_form(request)
         with tx(request) as conn:
             _, admin = h.require_admin(request, conn)
-            execute(conn, "UPDATE core.sections SET active = false, next_run_at = NULL, updated_at = now() WHERE active = true")
+            ops.stop(conn)
             acc.log_activity(conn, "scheduler_kill_switch", user=admin, actor=admin, client=client(request))
-        return h.redirect("/admin/runs?msg=section_paused")
+        return h.redirect("/admin/runs?msg=all_stopped")
+
+    @app.post("/admin/runs/resume", include_in_schema=False)
+    async def admin_resume(request: Request):
+        await h.read_form(request)
+        with tx(request) as conn:
+            _, admin = h.require_admin(request, conn)
+            ops.resume(conn)
+            acc.log_activity(conn, "scheduler_resumed", user=admin, actor=admin, client=client(request))
+        return h.redirect("/admin/runs?msg=all_resumed")
 
     @app.post("/admin/runs/{run_id}/retry", include_in_schema=False)
     async def admin_retry_run(request: Request, run_id: str):
@@ -588,7 +597,8 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
             target = acc.get_user(conn, old["user_id"])
             if target is None:
                 raise HTTPException(404, "User not found.")
-            new_run = sec.start_run(conn, target, old["section_id"], "manual", client=client(request))
+            new_run = sec.start_run(conn, target, old["section_id"], "manual", client=client(request),
+                                    retry_of=old["retry_of"] or old["id"])
             acc.log_activity(conn, "admin_run_retry", user=target, actor=admin, client=client(request),
                              target_type="section", target_id=old["section_id"])
         launch_run(app, new_run["run_id"])

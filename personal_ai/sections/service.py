@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 from ..db import as_json, execute, query, query_one
 from ..web import accounts as acc
 from ..web.services import ServiceError
+from . import ops
 from .usecases import USE_CASES, SettingsError
 
 ALL_DAYS = [0, 1, 2, 3, 4, 5, 6]
@@ -24,7 +25,7 @@ RUN_STALE_AFTER = timedelta(minutes=15)  # a "running" run older than this no lo
 SECTION_COLS = """s.id, s.user_id, s.use_case, s.title, s.settings, s.schedule_time, s.schedule_days, s.channel,
                   s.active, s.next_run_at, s.last_run_at, s.created_at, s.updated_at"""
 RUN_COLS = """r.id, r.section_id, r.user_id, r.trigger, r.status, r.provider, r.from_cache, r.items_count, r.summary_md,
-              r.llm_model, r.tokens_in, r.tokens_out, r.cost_usd, r.warnings, r.error, r.delivered_via,
+              r.llm_model, r.tokens_in, r.tokens_out, r.cost_usd, r.warnings, r.error, r.delivered_via, r.retry_of,
               r.started_at, r.finished_at"""
 
 
@@ -255,6 +256,8 @@ def reschedule_user(conn, user: dict) -> None:
 def send_latest(conn, deps: Deps, user: dict, section_id, *, client=None) -> str:
     """Email the section's latest result to the user now. Returns "email" or "outbox"; raises ServiceError."""
     from .runner import EmailNotConfirmed, email_briefing
+    if ops.is_stopped(conn):
+        raise ServiceError(423, ops.STOPPED)
     section = get_section(conn, user["id"], section_id)
     run = query_one(conn, """SELECT id, summary_md, finished_at FROM core.section_runs
                              WHERE section_id = %s AND status IN ('succeeded', 'partial') AND summary_md IS NOT NULL
@@ -283,16 +286,18 @@ def send_latest(conn, deps: Deps, user: dict, section_id, *, client=None) -> str
     return how
 
 
-def start_run(conn, user: dict, section_id, trigger: str, *, client=None, actor: dict | None = None) -> dict:
+def start_run(conn, user: dict, section_id, trigger: str, *, client=None, actor: dict | None = None, retry_of=None) -> dict:
     """Record a new run as 'running' (the runner fills it in). Refuses while another run is in progress."""
+    if ops.is_stopped(conn):
+        raise ServiceError(423, ops.STOPPED)
     section = get_section(conn, user["id"] if actor is None or actor.get("role") != "admin" else None, section_id)
     busy = query_one(conn, """SELECT id FROM core.section_runs WHERE section_id = %s AND status = 'running'
                               AND started_at > now() - %s::interval""",
                      (section["id"], f"{int(RUN_STALE_AFTER.total_seconds())} seconds"))
     if busy:
         raise ServiceError(409, "I'm already working on this. Wait a moment and refresh.")
-    row = query_one(conn, """INSERT INTO core.section_runs (section_id, user_id, trigger) VALUES (%s, %s, %s)
-                             RETURNING id""", (section["id"], section["user_id"], trigger))
+    row = query_one(conn, """INSERT INTO core.section_runs (section_id, user_id, trigger, retry_of) VALUES (%s, %s, %s, %s)
+                             RETURNING id""", (section["id"], section["user_id"], trigger, retry_of))
     acc.log_activity(conn, "section_run_started", user=user, actor=actor, client=client, target_type="section",
                      target_id=section["id"], details={"trigger": trigger, "run_id": str(row["id"])})
     return {"run_id": row["id"], "section": section}

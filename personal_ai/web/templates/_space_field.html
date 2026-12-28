@@ -1,0 +1,1 @@
+<label class="field"><span>Space</span><select name="space">{% for s in spaces %}<option value="{{ s.id }}" {% if (v or {}).get('space') == s.id|string %}selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></label>

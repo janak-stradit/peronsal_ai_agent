@@ -1,0 +1,20 @@
+{% extends "app_base.html" %}
+{% block title %}What I know{% endblock %}
+{% macro act(m, what, label, cls="btn-quiet") %}<form method="post" action="/desk/memory/{{ m.id }}/{{ what }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="{{ cls }}">{{ label }}</button></form>{% endmacro %}
+{% block content %}
+<div class="narrow">
+<div class="page-head"><div><h1>What I know</h1><p>Everything I remember, and where it came from. Correct or delete anything.</p></div></div>
+{% if new %}<section id="review"><h2>Is this right?</h2><ul class="needs">{% for m in new %}<li class="need"><div class="need-text"><b>{{ m.body }}</b><span>{{ m.source }}. I won't use it until you confirm.</span></div><div class="need-do">{{ act(m, "confirm", "Yes, remember it", "btn-main") }}{{ act(m, "forget", "No") }}</div></li>{% endfor %}</ul></section>{% endif %}
+<details class="card fold" {% if not known and not q %}open{% endif %}><summary>Tell me something</summary>
+<form method="post" action="/desk/memory" class="card-body form"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <label class="field"><span>What should I remember?</span><textarea name="body" rows="2" required maxlength="2000" placeholder="I like short summaries, with numbers first"></textarea></label>
+  <div class="grid grid-3"><label class="field"><span>It's a</span><select name="kind">{% for k, label in kinds.items() %}<option value="{{ k }}">{{ label }}</option>{% endfor %}</select></label>
+  <label class="field"><span>Person or company</span><input name="name" maxlength="120" placeholder="If it's about one"></label>{% include "_space_field.html" %}</div>
+  <div><button class="btn-main">Remember it</button></div>
+</form></details>
+<form class="find-row" method="get"><input name="q" value="{{ q }}" aria-label="Search what I know" placeholder="Search"><select name="kind" aria-label="Kind"><option value="">Everything</option>{% for k, label in kinds.items() %}<option value="{{ k }}" {% if k == kind %}selected{% endif %}>{{ label }}</option>{% endfor %}</select><select name="space" aria-label="Space"><option value="">All spaces</option>{% for s in spaces %}<option value="{{ s.id }}" {% if s.id|string == space %}selected{% endif %}>{{ s.name }}</option>{% endfor %}</select><button class="btn-line">Find</button></form>
+{% if known %}<ul class="needs">{% for m in known %}<li class="need"><div class="need-text"><b>{% if m.name %}{{ m.name }}: {% endif %}{{ m.body }}</b><small>{{ kinds[m.kind] }}. {{ space_names[m.space_id|string] }}. {{ m.source }}, {{ m.valid_from|dt }}</small></div>
+<div class="need-do"><details class="fold"><summary>Correct</summary><form method="post" action="/desk/memory/{{ m.id }}/correct" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><label class="field"><span>What's right?</span><textarea name="body" rows="2" required maxlength="2000">{{ m.body }}</textarea></label><div><button class="btn-line">Save</button></div>{% for o in old.get(m.id|string, []) %}<small>Before: {{ o.body }}</small>{% endfor %}</form></details>{{ act(m, "forget", "Forget") }}</div></li>{% endfor %}</ul>
+{% else %}<p>{{ "I found nothing for that." if q or kind or space else "I don't know anything about you yet." }}</p>{% endif %}
+</div>
+{% endblock %}

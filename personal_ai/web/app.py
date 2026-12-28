@@ -30,7 +30,9 @@ from . import services as svc
 from .api import router as api_router
 from .sections_api import router as sections_api_router
 from . import sections_web
-from . import push, talk, today
+from . import push, talk, today, twostep, voice
+from ..desk import attention
+from ..desk import web as desk_web
 from ..sections.service import Deps, list_sections
 from .runtime import client, ctx, tx
 from .services import TIMEZONES, ServiceError
@@ -74,6 +76,22 @@ MESSAGES = {
     "trying_again": "Trying again now.",
     "routine_paused": "Switched off. I'll leave it alone until you switch it back on.",
     "routine_resumed": "Switched on again.",
+    "two_step_off": "Two-step sign-in is off.",
+    "desk_saved": "Saved.",
+    "meeting_read": "I've read all of it. Keep what's right and drop the rest.",
+    "chapter_drafted": "I wrote a new version. Yours is still in the list of versions.",
+    "chapter_approved": "Approved.",
+    "memory_forgotten": "Forgotten. I deleted it and its earlier versions.",
+    "message_waiting": "It's ready for you to read. Nothing goes out until you approve it and send it yourself.",
+    "message_approved": "Approved for 24 hours. Open it in your mail and press send.",
+    "message_sent": "Good. I've noted that you sent it.",
+    "message_rejected": "Okay, I've dropped it.",
+    "alert_useful": "Thanks. I'll keep telling you about things like this.",
+    "alert_snoozed": "I'll remind you tomorrow.",
+    "alert_dismissed": "Okay. I won't bring that up again unless it changes.",
+    "alert_muted": "I'll stop telling you about those. You can switch them back on at the bottom of this page.",
+    "all_stopped": "Everything is stopped: no routine runs, no email goes out and nothing can be approved.",
+    "all_resumed": "Everything is running again. Routines that were missed run once now.",
     "ask_unsure": "I'm not sure which kind of help fits that. Pick the closest one here.",
 }
 
@@ -132,6 +150,7 @@ def create_app(settings: Settings | None = None, *, connect_fn=None, send_mail_f
             local = value.astimezone(timezone.utc)
         return local.strftime("%d %b %Y, %H:%M ") + (local.tzname() or "")
 
+    templates.env.filters["upfirst"] = lambda t: t[:1].upper() + t[1:]
     templates.env.filters["dt"] = fmt_dt
     templates.env.filters["initials"] = _initials
     templates.env.filters["action_label"] = _action_label
@@ -252,8 +271,22 @@ def create_app(settings: Settings | None = None, *, connect_fn=None, send_mail_f
         with tx(request) as conn:
             try:
                 user, raw = svc.login(ctx(request, conn), form.get("email", ""), form.get("password", ""))
+            except svc.CodeNeeded as e:
+                return render(request, "login_code.html", ticket=e.ticket)
             except ServiceError as e:  # returned, not raised, so the failure log entry is committed
                 return render(request, "login.html", e.status, email=form.get("email", ""), error=e.message)
+        return with_session_cookie(redirect("/admin/users" if user["role"] == "admin" else "/dashboard"), raw)
+
+    @app.post("/login/code", include_in_schema=False)
+    async def login_code(request: Request):
+        form = await read_form(request)
+        with tx(request) as conn:
+            try:
+                user, raw = svc.login_code(ctx(request, conn), form.get("ticket", ""), form.get("code", ""))
+            except ServiceError as e:
+                if e.status == 401:
+                    return render(request, "login_code.html", 401, ticket=form.get("ticket", ""), error=e.message)
+                return render(request, "login.html", e.status, email="", error=e.message)
         return with_session_cookie(redirect("/admin/users" if user["role"] == "admin" else "/dashboard"), raw)
 
     @app.post("/logout", include_in_schema=False)
@@ -358,9 +391,10 @@ def create_app(settings: Settings | None = None, *, connect_fn=None, send_mail_f
         with tx(request) as conn:
             _, user = require_user(request, conn)
             sections = list_sections(conn, user["id"])
+            needs = attention.overview(conn, user, settings.work_space_name)[0]
         if not sections:
             return render(request, "first_visit.html", user=user, starters=sections_web.starters_for(user), v={}, errors={})
-        return render(request, "today.html", user=user, today=today.build(user, sections))
+        return render(request, "today.html", user=user, today=today.build(user, sections), needs=needs)
 
     def account_page(request: Request, conn, session, user, status=200, error=None):
         return render(request, "account.html", status, user=user, sessions=acc.list_sessions(conn, user["id"]),
@@ -546,10 +580,17 @@ def create_app(settings: Settings | None = None, *, connect_fn=None, send_mail_f
     sections_web.register(app, templates, helpers)
     talk.register(app, helpers)
     push.register(app, templates, helpers)
+    desk_web.register(app, templates, helpers)
+    twostep.register(app, helpers)
+    voice.register(app, templates, helpers)
     return app
 
 
 ACTION_LABELS = {
+    "two_step_on": "Turned on two-step sign-in", "two_step_off": "Turned off two-step sign-in",
+    "memory_added": "Saved something to remember", "memory_forgotten": "Deleted something remembered",
+    "message_approved": "Approved a message", "message_marked_sent": "Marked a message as sent", "space_downloaded": "Downloaded a space",
+    "scheduler_kill_switch": "Stopped everything", "scheduler_resumed": "Started everything again",
     "login_succeeded": "Signed in", "login_failed": "Sign-in failed", "login_blocked": "Sign-in blocked",
     "logout": "Signed out", "signed_up": "Created account", "email_verified": "Confirmed email",
     "email_sent": "Email sent", "email_failed": "Email failed", "password_reset_requested": "Requested password reset",

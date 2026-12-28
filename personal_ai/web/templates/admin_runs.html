@@ -6,11 +6,15 @@
 <div class="page-head"><div><h1>Routine runs</h1><p>Every run for every person, and how much each data provider was used.</p></div></div>
 <div class="alert warn">
   {{ icon("alert") }}
-  <div class="grow"><b>Emergency stop.</b> Switches off every routine for every person, straight away.</div>
-  <form method="post" action="/admin/runs/kill-switch" class="inline" onsubmit="return confirm('Switch off every routine for every person?')">
+  {% if stopped %}<div class="grow"><b>Everything is stopped.</b> No routine runs, no email goes out and nothing can be approved, for anyone.</div>
+  <form method="post" action="/admin/runs/resume" class="inline">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <button class="btn sm danger">Switch everything off</button>
-  </form>
+    <button class="btn sm primary">Start everything again</button>
+  </form>{% else %}<div class="grow"><b>Emergency stop.</b> Stops routines, emails and approvals for every person, straight away. Everyone's settings are kept.</div>
+  <form method="post" action="/admin/runs/kill-switch" class="inline" onsubmit="return confirm('Stop everything for every person?')">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn sm danger">Stop everything</button>
+  </form>{% endif %}
 </div>
 <div class="card flush">
   <div class="card-head"><div><h2>Provider calls, last 7 days</h2><p>Calls count against each provider's daily limit. Cached results don't count.</p></div></div>

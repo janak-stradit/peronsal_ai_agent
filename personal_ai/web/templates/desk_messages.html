@@ -1,0 +1,29 @@
+{% extends "app_base.html" %}
+{% block title %}Messages{% endblock %}
+{% macro act(m, what, label, cls="btn-quiet") %}<form method="post" action="/desk/messages/{{ m.id }}/{{ what }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="seen" value="{{ m.content_key }}"><button class="{{ cls }}">{{ label }}</button></form>{% endmacro %}
+{% set v = v or {} %}
+{% block content %}
+<div class="narrow">
+<div class="page-head"><div><h1>Messages</h1><p>I never send anything to other people. You approve the exact words, then send them from your own mail.</p></div></div>
+<details class="card fold" {% if not rows or error or v.recipient %}open{% endif %}><summary>Write a message</summary>
+<form method="post" action="/desk/messages" class="card-body form"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="grid grid-2"><label class="field"><span>To (email address)</span><input type="email" name="recipient" required maxlength="254" value="{{ v.recipient }}"></label>{% include "_space_field.html" %}</div>
+  <label class="field"><span>What should it say?</span><textarea name="request" rows="2" maxlength="2000" placeholder="Thank them for yesterday and suggest a call next week">{{ v.request }}</textarea><small>I draft it using only what I know in that space.</small></label>
+  <div><button class="btn-main" name="do" value="draft">Draft it for me</button></div>
+  <label class="field"><span>Or write it yourself: subject</span><input name="subject" maxlength="200" value="{{ v.subject }}"></label>
+  <label class="field"><span>Message</span><textarea name="body" rows="6" maxlength="8000">{{ v.body }}</textarea></label>
+  <div><button class="btn-line" name="do" value="own">Save my message</button></div>
+</form></details>
+{% for m in rows if m.status in ("waiting", "approved") %}
+<article class="card" id="m{{ m.id }}"><div class="card-head"><div><h2>{{ m.subject }}</h2><p>To {{ m.recipient }}. {{ space_names[m.space_id|string] }}{% if m.drafted_by == "ai" %}. Drafted by me{% endif %}</p></div>
+<span class="badge {{ 'ok' if m.status == 'approved' else 'warn' }}">{{ "Approved" if m.status == "approved" else "Waiting for you" }}</span></div>
+<div class="card-body"><p class="letter">{{ m.body }}</p>
+<div class="more-actions">{% if m.status == "approved" %}<a class="btn-main" href="{{ m.links.mail }}">Open in my mail</a><a class="btn-quiet" href="{{ m.links.gmail }}" target="_blank" rel="noopener noreferrer">Gmail</a><a class="btn-quiet" href="{{ m.links.outlook }}" target="_blank" rel="noopener noreferrer">Outlook</a>{{ act(m, "sent", "I've sent it", "btn-line") }}{% else %}{{ act(m, "approve", "Approve these words", "btn-main") }}{% endif %}{{ act(m, "reject", "Don't send") }}</div>
+<details class="fold"><summary>Change it</summary><form method="post" action="/desk/messages/{{ m.id }}/edit" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label class="field"><span>To</span><input type="email" name="recipient" required value="{{ m.recipient }}"></label><label class="field"><span>Subject</span><input name="subject" required maxlength="200" value="{{ m.subject }}"></label><label class="field"><span>Message</span><textarea name="body" rows="8" required maxlength="8000">{{ m.body }}</textarea></label>
+<div><button class="btn-line">Save changes</button></div>{% if m.status == "approved" %}<small>Changing it cancels your approval.</small>{% endif %}</form></details></div></article>
+{% endfor %}
+{% set old = rows|selectattr("status", "in", ("sent", "rejected"))|list %}
+{% if old %}<details class="fold"><summary>Finished ({{ old|length }})</summary><ul class="needs">{% for m in old %}<li class="need"><div class="need-text"><b>{{ m.subject }}</b><span>To {{ m.recipient }}. {{ "You sent it" if m.status == "sent" else "Not sent" }}</span></div></li>{% endfor %}</ul></details>{% endif %}
+</div>
+{% endblock %}

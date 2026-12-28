@@ -1,0 +1,12 @@
+{% extends "app_base.html" %}
+{% block title %}Spaces{% endblock %}
+{% block content %}
+<div class="narrow">
+<div class="page-head"><div><h1>Spaces</h1><p>Keep work, each client and your own life apart. When I help with one, I can't see the others.</p></div></div>
+{% if router %}<p class="note">AI goes through ZeRouter at the moment, so I don't send it anything from these spaces.</p>{% endif %}
+{% for s in spaces %}<section class="card"><div class="card-head"><div><h2>{{ s.name }}</h2><p>{{ space_kinds[s.kind] }}. {{ counts.get(s.id|string, 0) }} item{{ '' if counts.get(s.id|string) == 1 else 's' }}</p></div><a class="btn-quiet" href="/desk/spaces/{{ s.id }}/download">Download</a></div>
+<div class="card-body"><form method="post" action="/desk/spaces/{{ s.id }}/ai" class="line-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="allow" value="{{ 'off' if s.ai_allowed else 'on' }}"><span>{{ "I may use AI with what's in here." if s.ai_allowed else "Nothing in here is sent to AI." }}</span><button class="btn-quiet">{{ "Switch AI off" if s.ai_allowed else "Allow AI" }}</button></form>
+{% if s.kind != "personal" %}<details class="fold"><summary>Delete this space</summary><form method="post" action="/desk/spaces/{{ s.id }}/delete" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><label class="field"><span>Type {{ s.name }} to delete everything in it for good</span><input name="name" required autocomplete="off"></label><div><button class="btn-line bad">Delete it</button></div></form></details>{% endif %}</div></section>{% endfor %}
+<form method="post" action="/desk/spaces" class="card"><div class="card-head"><h2>New space</h2></div><div class="card-body form"><input type="hidden" name="csrf" value="{{ csrf }}"><div class="grid grid-2"><label class="field"><span>Name</span><input name="name" required maxlength="60"></label><label class="field"><span>Kind</span><select name="kind"><option value="client">Client</option><option value="work">Work</option><option value="book">Book</option></select></label></div><small>For clients and books, AI stays off until you allow it.</small><div><button class="btn-main">Create it</button></div></div></form>
+</div>
+{% endblock %}

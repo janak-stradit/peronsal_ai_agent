@@ -1,0 +1,12 @@
+{% extends "auth_base.html" %}
+{% block title %}Sign in{% endblock %}
+{% block content %}
+<h1>One more step</h1>
+<p class="sub">Type the 6-digit code from your authenticator app.</p>
+<form method="post" action="/login/code" class="form">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ticket" value="{{ ticket }}">
+  <label class="field"><span>Code</span><input name="code" required autofocus autocomplete="one-time-code" maxlength="12"><small>Lost your phone? Type one of your recovery codes.</small></label>
+  <button class="btn primary block">Sign in</button>
+</form>
+<p class="alt"><a href="/login">Start again</a></p>
+{% endblock %}

@@ -37,11 +37,13 @@ class Settings:
 
     # LLM provider: "anthropic" (Claude API, local dev), "aws" (Claude Platform on AWS),
     # "bedrock" (Amazon Bedrock - no web search tool, no server-side fallbacks),
-    # or "zerouter" (OpenAI-compatible router - no web search tool, no server-side fallbacks).
+    # or "zerouter" (third-party router - no web search tool, no server-side fallbacks).
     llm_provider: str = "anthropic"
     zerouter_api_key: str = ""
     zerouter_api_base: str = "https://api.zerouter.ai/v1"
     zerouter_model: str = ""
+    zerouter_backup: str = "gpt-6-sol"         # used when the chosen model is refused or has no capacity
+    zerouter_private: bool = False             # may what is on the desk (memory, promises, messages) go through it?
     zerouter_price_in: float | None = None     # USD per 1M input tokens, for the cost ledger
     zerouter_price_out: float | None = None    # USD per 1M output tokens
     aws_region: str = "us-east-1"
@@ -78,6 +80,9 @@ class Settings:
     weatherapi_key: str = ""
     ticketmaster_api_key: str = ""
     serpapi_api_key: str = ""
+    work_space_name: str = "Work"                # what a new person's work space is called
+    voice_name: str = "en_US-kristin-medium"     # the assistant's voice, see web/voice.py
+    voice_warm_up: bool = False                  # load it when the server starts
     vapid_private_key: str = ""                  # notifications; make one with: python -m personal_ai.cli push-key
     scheduler_enabled: bool = True               # run due sections inside the web server
 
@@ -95,13 +100,14 @@ def _float(value: str | None) -> float | None:
 
 
 def load_settings() -> Settings:
+    from .zerouter import DEFAULT_MODEL
     load_dotenv()
     e = os.environ.get
     provider = e("LLM_PROVIDER", "anthropic").lower()
-    zr_model = e("ZEROUTER_LLM_MODEL", "")
+    zr_model = e("ZEROUTER_LLM_MODEL") or DEFAULT_MODEL
     model_filter = e("MODEL_FILTER", "claude-haiku-5-5")
     model_writer = e("MODEL_WRITER", "claude-sonnet-5-5")
-    if provider == "zerouter" and zr_model:  # Claude model names mean nothing to the router
+    if provider == "zerouter":  # one model for both jobs, unless another is named
         model_filter = zr_model if model_filter.startswith("claude-") else model_filter
         model_writer = zr_model if model_writer.startswith("claude-") else model_writer
     return Settings(
@@ -112,8 +118,10 @@ def load_settings() -> Settings:
         pg_database=e("PGDATABASE", "personal_ai"),
         llm_provider=provider,
         zerouter_api_key=e("ZEROUTER_API_KEY", ""),
-        zerouter_api_base=e("ZEROUTER_API_BASE", "https://api.zerouter.ai/v1"),
+        zerouter_api_base=e("ZEROUTER_API_BASE") or "https://api.zerouter.ai/v1",
         zerouter_model=zr_model,
+        zerouter_backup=e("ZEROUTER_BACKUP_MODEL") or DEFAULT_MODEL,
+        zerouter_private=_bool(e("ZEROUTER_PRIVATE"), False),
         zerouter_price_in=_float(e("ZEROUTER_PRICE_IN_PER_M")),
         zerouter_price_out=_float(e("ZEROUTER_PRICE_OUT_PER_M")),
         aws_region=e("AWS_REGION", "us-east-1"),
@@ -142,6 +150,9 @@ def load_settings() -> Settings:
         weatherapi_key=e("WEATHERAPI_KEY", ""),
         ticketmaster_api_key=e("TICKETMASTER_API_KEY", ""),
         serpapi_api_key=e("SERPAPI_API_KEY", ""),
+        work_space_name=e("WORK_SPACE_NAME", "Work"),
+        voice_name=e("VOICE_NAME") or "en_US-kristin-medium",
+        voice_warm_up=_bool(e("VOICE_WARM_UP"), True),
         vapid_private_key=e("VAPID_PRIVATE_KEY", ""),
         scheduler_enabled=_bool(e("SCHEDULER_ENABLED"), True),
     )

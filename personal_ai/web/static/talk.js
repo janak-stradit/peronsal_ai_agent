@@ -1,11 +1,11 @@
 /* The spoken conversation: listen, send the words, say the answer, listen again.
-   Speech in and out are the browser's own. Where it can't listen, the same conversation works by typing. */
+   Listening is the browser's own; speaking is in voice.js. Where it can't listen, the same conversation works by typing. */
 (function () {
   var $ = function (id) { return document.getElementById(id); }, body = document.body;
-  var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition, voice = window.speechSynthesis;
+  var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   var state = 'ready', typing = false, talking = false, muted = false;
   var history = [], pending = null, undo = null, jobs = [], waiting = [];
-  var turn = 0, rec = null, quiet = 0, live = null, speech = 0, request = null;
+  var turn = 0, rec = null, quiet = 0, live = null, request = null;
   // English, in the person's own accent when the browser is set to one.
   var lang = /^en\b/i.test(navigator.language || '') ? navigator.language : 'en-US';
 
@@ -96,26 +96,14 @@
   }
 
   // ---------------------------------------------------------------- speaking
-  function silence() { speech++; if (voice) voice.cancel(); }
+  function silence() { Voice.stop(); }
 
-  function say(text) {
-    add(el('p', text)); history.push({ role: 'assistant', text: text });
+  function say(text, aside) {
+    add(el('p', text));
+    if (!aside) history.push({ role: 'assistant', text: text });  // private answers are never sent on to the model
     if (typing || !talking) { set(typing ? 'typing' : 'ready'); return; }
     hush(); set('speaking');
-    if (!voice) { setTimeout(listen, 1200); return; }
-    silence();
-    // One sentence at a time: some browsers cut long texts off. A timer covers those that never report the end.
-    var mine = speech, parts = text.match(/[^.!?]+[.!?]*\s*/g) || [text], i = 0, timer;
-    (function next() {
-      clearTimeout(timer);
-      if (mine !== speech) return;
-      if (i >= parts.length) { listen(); return; }
-      var part = parts[i++], over = false, u = say.last = new SpeechSynthesisUtterance(part);
-      var go = function () { if (!over) { over = true; next(); } };
-      u.lang = lang; u.onend = u.onerror = go;
-      timer = setTimeout(go, 3000 + part.length * 130);
-      voice.speak(u);
-    })();
+    Voice.speak(text, listen);
   }
 
   // ---------------------------------------------------------------- one turn
@@ -148,7 +136,7 @@
       if (d.done) showDone(d.done);
       if (d.note) { $('note').textContent = d.note; $('note').hidden = false; } else $('note').hidden = true;
       (d.runs || []).forEach(follow);
-      say(d.say);
+      say(d.say, d.private);
       if (typing) $('words').focus();
     });
   }
@@ -190,8 +178,8 @@
     if (!Recognition) { type(true, "This browser can't listen, so please type to me. Chrome, Edge and Safari can."); return; }
     talking = true; typing = false; quiet = 0;
     if (state === 'blocked') $('card').replaceChildren();
-    if (history.length) { silence(); if (voice) voice.speak(new SpeechSynthesisUtterance('')); listen(); }
-    else say('Hi ' + body.dataset.name + '. What can I do for you?');  // spoken on the tap itself: phones require that
+    if (history.length) { silence(); Voice.unlock(); listen(); }
+    else Voice.unlock().then(function () { if (talking) say('Hey ' + body.dataset.name + "! What's on your mind?"); });  // on the tap itself: phones require that
   }
   function type(on, why) {
     stop('ready'); typing = on;

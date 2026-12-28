@@ -56,8 +56,16 @@ def _check(*problems: str | None) -> None:
 
 # ---------------------------------------------------------------------------- sign in / out
 
-def login(ctx: Ctx, email: str, password: str) -> tuple[dict, str]:
-    """Return (user, raw session token)."""
+class CodeNeeded(ServiceError):
+    """The password is right, and the account also asks for a code."""
+
+    def __init__(self, ticket: str):
+        super().__init__(401, "Enter the code from your authenticator app.")
+        self.ticket = ticket
+
+
+def login(ctx: Ctx, email: str, password: str, code: str | None = None) -> tuple[dict, str]:
+    """Return (user, raw session token). Raises CodeNeeded when two-step sign-in is on and no code came along."""
     email = normalize_email(email)
     if acc.login_locked(ctx.conn, email=email, ip=ctx.client.ip):
         acc.log_activity(ctx.conn, "login_blocked", user_email=email, result="failure", client=ctx.client)
@@ -72,6 +80,36 @@ def login(ctx: Ctx, email: str, password: str) -> tuple[dict, str]:
         acc.log_activity(ctx.conn, "login_failed", user=user, result="failure", client=ctx.client,
                          details={"reason": "disabled"})
         raise ServiceError(403, "This account is disabled. Contact the administrator.")
+    from . import twostep
+    if twostep.is_on(ctx.conn, user["id"]):
+        if not code:
+            raise CodeNeeded(twostep.give_ticket(ctx.conn, user["id"]))
+        return _with_code(ctx, user, code)
+    return _signed_in(ctx, user)
+
+
+def login_code(ctx: Ctx, ticket: str, code: str) -> tuple[dict, str]:
+    """The second step on the sign-in page."""
+    from . import twostep
+    user = twostep.ticket_user(ctx.conn, ticket)
+    if user is None or user["status"] != "active":
+        raise ServiceError(410, "That took a while, so please sign in again.")
+    if acc.login_locked(ctx.conn, email=normalize_email(user["email"]), ip=ctx.client.ip):
+        raise ServiceError(429, "Too many failed attempts. Wait 15 minutes, then sign in again.")
+    out = _with_code(ctx, user, code)
+    twostep.use_ticket(ctx.conn, ticket)
+    return out
+
+
+def _with_code(ctx: Ctx, user: dict, code: str) -> tuple[dict, str]:
+    from . import twostep
+    if not twostep.check(ctx.conn, user["id"], code):
+        acc.log_activity(ctx.conn, "login_failed", user=user, result="failure", client=ctx.client, details={"reason": "bad_code"})
+        raise ServiceError(401, "That code isn't right. Try the next one in your app.")
+    return _signed_in(ctx, user)
+
+
+def _signed_in(ctx: Ctx, user: dict) -> tuple[dict, str]:
     raw = acc.create_session(ctx.conn, user, days=ctx.settings.session_days, client=ctx.client)
     acc.log_activity(ctx.conn, "login_succeeded", user=user, client=ctx.client)
     return acc.get_user(ctx.conn, user["id"]), raw

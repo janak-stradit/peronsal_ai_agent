@@ -52,6 +52,21 @@ class ZerouterTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             to_openai({"model": "m", "messages": [], "tools": [{"type": "web_search_20260318"}]}, send_effort=True)
 
+    def test_the_apps_own_tools_there_and_back(self):
+        tool = {"name": "read", "description": "Read it", "input_schema": {"type": "object", "properties": {"id": {"type": "string"}}}}
+        body = to_openai({"model": "m", "tools": [tool], "messages": [
+            {"role": "user", "content": "hi"},
+            {"role": "assistant", "content": [NS(type="text", text=""), NS(type="tool_use", id="c1", name="read", input={"id": "r1"})]},
+            {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "c1", "content": "gone", "is_error": True}]}]}, send_effort=True)
+        self.assertEqual(body["tools"][0]["function"]["parameters"], tool["input_schema"])
+        self.assertEqual(body["messages"][1]["tool_calls"][0]["function"], {"name": "read", "arguments": '{"id": "r1"}'})
+        self.assertEqual(body["messages"][2:], [{"role": "tool", "tool_call_id": "c1", "content": "Error: gone"}])
+        data = completion(None, finish="tool_calls")
+        data["choices"][0]["message"]["tool_calls"] = [{"id": "c2", "function": {"name": "read", "arguments": '{"id": "r2"}'}},
+                                                       {"id": "c3", "function": {"name": "read", "arguments": "{broken"}}]
+        r = from_openai(data, "m")
+        self.assertEqual((r.stop_reason, [(b.type, b.input) for b in r.content]), ("tool_use", [("tool_use", {"id": "r2"}), ("tool_use", None)]))
+
     def test_response_translation(self):
         r = from_openai(completion("hello", cached=30), "m")
         self.assertEqual((r.content[0].text, r.stop_reason), ("hello", "end_turn"))
