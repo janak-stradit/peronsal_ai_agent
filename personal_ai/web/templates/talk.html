@@ -12,11 +12,13 @@
   {% include "_pwa_head.html" %}
   <script src="/static/app.js" defer></script>
   <script src="/static/voice.js" defer></script>
+  {% if only_me %}<script src="/static/ears.js" defer></script>{% endif %}
   <script src="/static/talk.js" defer></script>
 </head>
-<body class="app talk" data-state="ready" data-name="{{ first_name }}"{% if own_voice() %} data-own-voice{% endif %}>
+<body class="app talk" data-state="ready" data-name="{{ first_name }}"{% if own_voice() %} data-own-voice{% endif %}{% if only_me %} data-only-me{% endif %}>
 <header class="talk-head">
   <a href="/dashboard">{{ icon("arrow-left") }}Today</a>
+  <label class="talk-lang"><span class="sr-only">Language we talk in</span><select id="lang">{% for code, l in languages.items() %}<option value="{{ code }}" data-tag="{{ l[2] }}">{{ l[1] }}</option>{% endfor %}</select></label>
   <button type="button" id="mode">Type instead</button>
 </header>
 <main class="talk-main">
@@ -33,7 +35,8 @@
   <input type="hidden" id="csrf" value="{{ csrf }}">
   <div id="before">
     <button type="button" class="start" id="start">{{ icon("mic") }}<span>Start talking</span></button>
-    <p class="small" id="privacy">To understand you, your browser may send your voice to its maker, such as Google or Apple. I only receive the words, and I don't store the conversation.</p>
+    <p class="small" id="privacy">To understand you, your browser may send your voice to its maker, such as Google or Apple. In languages other than English it may also send my answers there, to read them out. {% if only_me %}I use the sound only to check that it's you, then throw it away.{% else %}I only receive the words.{% endif %} I don't store the conversation.</p>
+    {% if own_ears() %}<p class="small"><a href="/my-voice">{{ "I only listen to your voice" if only_me else "Noisy around you? Let me listen only to your voice" }}</a></p>{% endif %}
   </div>
   <div class="call" id="call" hidden>
     <button type="button" id="mute" aria-pressed="false">{{ icon("mic") }}<span>Mute</span></button>

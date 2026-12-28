@@ -30,7 +30,7 @@ from . import services as svc
 from .api import router as api_router
 from .sections_api import router as sections_api_router
 from . import sections_web
-from . import push, talk, today, twostep, voice
+from . import ears, push, talk, today, twostep, voice
 from ..desk import attention
 from ..desk import web as desk_web
 from ..sections.service import Deps, list_sections
@@ -584,10 +584,12 @@ def create_app(settings: Settings | None = None, *, connect_fn=None, send_mail_f
     desk_web.register(app, templates, helpers)
     twostep.register(app, helpers)
     voice.register(app, templates, helpers)
+    ears.register(app, templates, helpers)
     return app
 
 
 ACTION_LABELS = {
+    "voice_learned": "Taught the assistant their voice", "voice_forgotten": "Deleted their voice",
     "two_step_on": "Turned on two-step sign-in", "two_step_off": "Turned off two-step sign-in",
     "memory_added": "Saved something to remember", "memory_forgotten": "Deleted something remembered",
     "message_approved": "Approved a message", "message_marked_sent": "Marked a message as sent", "space_downloaded": "Downloaded a space",

@@ -6,6 +6,7 @@
 .talk-head { display: flex; justify-content: space-between; padding-top: max(12px, env(safe-area-inset-top)); }
 .talk-head > * { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0; border: 0; background: none; color: #fff; font: inherit; font-weight: 500; cursor: pointer; }
 .talk-head > :hover { color: #fff; text-decoration: underline; }
+.talk-lang select { appearance: auto; width: auto; min-height: 44px; padding: 0 10px; border: 1px solid #5B7B83; border-radius: 14px; background: #2B4E57; color: #fff; font: inherit; font-size: 16px; }
 .talk-main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; padding-block: 8px 14px; overflow-y: auto; }
 .talk-main > :not(.bird, .log) { flex: none; }
 .bird { position: relative; flex: 0 1 200px; min-height: 96px; width: 200px; margin: 0 auto; padding: 0; border: 0; background: none; display: grid; place-items: center; border-radius: 50%; }
@@ -46,6 +47,9 @@
 .call button { min-height: 60px; border-radius: 30px; background: #2B4E57; color: #fff; } .call [aria-pressed=true] { background: var(--sun); color: var(--ink); } .call .end { background: #FBE9E2; color: #8A3015; }
 .type { display: flex; gap: 10px; } .type input { flex: 1; min-width: 0; height: 54px; border: 0; border-radius: 18px; font-size: 17px; }
 .type button { min-height: 54px; padding: 0 22px; border: 0; border-radius: 18px; background: var(--sun); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+.talk .small a { color: #fff; text-decoration: underline; display: inline-block; padding: 8px 0; }
+.log .found { align-self: stretch; background: #1E434C; border-radius: 16px; padding: 12px 16px; font-size: 15px; } .found b { font-weight: 600; } .found ul { list-style: none; margin: 4px 0 0; padding: 0; }
+.found li { padding: 6px 0; } .found a { color: #fff; text-decoration: underline; overflow-wrap: anywhere; } .found span { display: block; color: #C3D5D8; font-size: 14px; }
 @media (max-height: 640px) {
   .talk-main { gap: 10px; } .bird { flex-basis: 84px; min-height: 72px; width: 84px; } .talk h1 { font-size: 20px; } .talk-status p { font-size: 15px; margin-top: 0; }
   .app .ask-card :is(.btn-main, .btn-line) { padding: 0 12px; } .ask-card, .done-card { padding: 12px 14px; } .ask-card div { margin-top: 10px; }

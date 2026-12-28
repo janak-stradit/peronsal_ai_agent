@@ -535,6 +535,9 @@ def provider_chain(kind: str, settings) -> list:
         chain = [OpenMeteo(), WeatherAPICom(settings.weatherapi_key)]
     elif kind == "events":
         chain = [Ticketmaster(settings.ticketmaster_api_key), GoogleEventsSerpApi(settings.serpapi_api_key)]
+    elif kind == "web":
+        from .search import GoogleSearch, Wikipedia
+        chain = [GoogleSearch(settings.serpapi_api_key), Wikipedia()]
     else:
         chain = []
     return [p for p in chain if p.available()]
