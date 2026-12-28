@@ -1,5 +1,7 @@
 anthropic>=2.21,<3
 pg8000>=1.31
+alembic>=1.13
+sqlalchemy>=2.0
 fastapi>=0.115     # web app + API
 uvicorn
 jinja2
