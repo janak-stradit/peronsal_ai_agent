@@ -5,6 +5,7 @@ uvicorn
 jinja2
 python-multipart   # HTML form posts
 tzdata            # time zones on Windows
+pywebpush>=2.0,<3 # notifications
 openpyxl          # team weekly report: read uploaded Excel sheets
 reportlab         # proposal PDFs (docs/build_pdfs.py)
 # For LLM_PROVIDER=aws:  pip install "anthropic[aws]"

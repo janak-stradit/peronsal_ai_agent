@@ -177,17 +177,17 @@ def create_section(conn, deps: Deps, user: dict, form: dict, *, client=None) -> 
     if getattr(uc, "admin_only", False) and user.get("role") != "admin":
         raise ServiceError(403, f"Only an admin can add a {uc.name.lower()} section.")
     if getattr(uc, "users_only", False) and user.get("role") == "admin":
-        raise ServiceError(403, f"Admins run the {uc.name.lower()} itself: add that section instead.")
+        raise ServiceError(403, f"Admins run the {uc.name.lower()} itself: add that routine instead.")
     if user.get("role") != "admin" and user.get("allowed_use_cases") is not None and uc.key not in user["allowed_use_cases"]:
-        raise ServiceError(403, "You do not have access to this section type.")
+        raise ServiceError(403, "You do not have access to this kind of routine.")
     if getattr(uc, "max_per_user", None):
         mine = query_one(conn, "SELECT count(*) AS n FROM core.sections WHERE user_id = %s AND use_case = %s",
                          (user["id"], uc.key))["n"]
         if mine >= uc.max_per_user:
-            raise ServiceError(400, f"You already have a {uc.name.lower()} section. Open it from the dashboard.")
+            raise ServiceError(400, f"You already have a {uc.name.lower()} routine. Open it from the Routines page.")
     count = query_one(conn, "SELECT count(*) AS n FROM core.sections WHERE user_id = %s", (user["id"],))["n"]
     if count >= MAX_SECTIONS_PER_USER:
-        raise ServiceError(400, f"You can have at most {MAX_SECTIONS_PER_USER} sections.")
+        raise ServiceError(400, f"You can have at most {MAX_SECTIONS_PER_USER} routines.")
     try:
         settings = uc.validate(form.get("settings") or {}, None, deps.geocode)
     except SettingsError as e:
@@ -290,7 +290,7 @@ def start_run(conn, user: dict, section_id, trigger: str, *, client=None, actor:
                               AND started_at > now() - %s::interval""",
                      (section["id"], f"{int(RUN_STALE_AFTER.total_seconds())} seconds"))
     if busy:
-        raise ServiceError(409, "This section is already running. Wait a moment and refresh.")
+        raise ServiceError(409, "I'm already working on this. Wait a moment and refresh.")
     row = query_one(conn, """INSERT INTO core.section_runs (section_id, user_id, trigger) VALUES (%s, %s, %s)
                              RETURNING id""", (section["id"], section["user_id"], trigger))
     acc.log_activity(conn, "section_run_started", user=user, actor=actor, client=client, target_type="section",

@@ -1,0 +1,16 @@
+{% extends "app_base.html" %}
+{% from "_assistant.html" import face %}
+{% block title %}Install{% endblock %}
+{% block content %}
+<div class="narrow">
+  <section class="hello">{{ face(148) }}<div><h1>Keep me on your home screen</h1>
+  <p class="lead">I open in one tap, and your last briefing is there even without internet. There's no app store to visit.</p></div></section>
+  <p class="note good" id="installed" hidden>I'm already installed on this device.</p>
+  <button type="button" class="btn-main big" id="installNow" hidden>Install Personal AI</button>
+  <div class="install-steps">
+    <section><h2>iPhone and iPad</h2><ol><li>Tap the Share button in your browser.</li><li>Choose <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>, then open me from the new icon.</li></ol></section>
+    <section><h2>Android</h2><ol><li>Open the browser menu.</li><li>Choose <b>Install app</b> or <b>Add to Home screen</b>.</li></ol></section>
+    <section><h2>Computer</h2><p>In Chrome or Edge, use the install icon at the end of the address bar. In Safari on a Mac, choose <b>File</b>, then <b>Add to Dock</b>.</p></section>
+  </div>
+</div>
+{% endblock %}

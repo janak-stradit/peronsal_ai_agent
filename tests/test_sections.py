@@ -209,7 +209,7 @@ class SectionPageTests(SectionsTestBase):
         run = query_one(self.conn, "SELECT status, error FROM core.section_runs WHERE section_id = %s", (sid,))
         self.assertEqual(run["status"], "failed")
         self.assertIn("boom", run["error"])
-        self.assertIn("This run failed", self.client.get(f"/sections/{sid}").text)
+        self.assertIn("This didn't work", self.client.get(f"/sections/{sid}").text)
 
     def test_weather_by_email(self):
         self.llm.text = "A warm, dry day. Rain arrives tomorrow, so keep an umbrella handy."
@@ -265,7 +265,7 @@ class SectionPageTests(SectionsTestBase):
         self.assertEqual((s["title"], s["settings"]["country"], s["schedule_time"]), ("Morning AI", "in", time(8, 15)))
         self.post(f"/sections/{sid}/toggle")
         self.assertIsNone(query_one(self.conn, "SELECT next_run_at FROM core.sections WHERE id = %s", (sid,))["next_run_at"])
-        self.assertIn("Paused", self.client.get(f"/sections/{sid}").text)
+        self.assertIn("Switched off", self.client.get(f"/sections/{sid}").text)
         self.post(f"/sections/{sid}/toggle")
         self.assertIsNotNone(query_one(self.conn, "SELECT next_run_at FROM core.sections WHERE id = %s", (sid,))["next_run_at"])
         self.assertEqual(self.post(f"/sections/{sid}/delete").headers["location"], "/dashboard?msg=section_deleted")
@@ -332,12 +332,12 @@ class SendNowTests(SectionsTestBase):
         self.assertIn("AI, startups", m["subject"])
         self.assertIn("AI and funding lead today.", m["body"])
         self.assertIn('href="https://example.com/a"', m["html"])
-        self.assertIn("Send now", self.client.get("/dashboard").text)
+        self.assertIn("Email it to me", self.client.get("/dashboard").text)
         self.assertEqual(self.actions(self.user["id"])[0], "section_sent")
 
     def test_send_now_needs_a_result(self):
         sid = self.create()
-        self.assertNotIn("Send now", self.client.get(f"/sections/{sid}").text)
+        self.assertNotIn("Email it to me", self.client.get(f"/sections/{sid}").text)
         r = self.post(f"/sections/{sid}/send")
         self.assertEqual(r.headers["location"], f"/sections/{sid}?msg=send_nothing")
         self.assertEqual(self.mail, [])
@@ -427,7 +427,7 @@ class SectionsApiTests(SectionsTestBase):
     def test_crud_and_run(self):
         h = self.headers()
         self.llm.text = "Warm and dry today."
-        self.assertEqual({u["key"] for u in self.client.get("/api/v1/use-cases").json()}, {"news", "weather", "events", "team_report", "team_digest"})
+        self.assertEqual({u["key"] for u in self.client.get("/api/v1/use-cases").json()}, {"news", "weather", "events", "team_report", "team_digest", "prospect_brief", "thirty_sec_pitch"})
         r = self.client.post("/api/v1/sections", headers=h, json={
             "use_case": "weather", "settings": {"location_query": "Pune", "units": "metric"}, "schedule_time": "06:00"})
         self.assertEqual(r.status_code, 201, r.text)

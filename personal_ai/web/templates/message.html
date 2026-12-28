@@ -1,12 +1,13 @@
-{% extends "base.html" if user else "auth_base.html" %}
+{% extends "app_base.html" if user else "auth_base.html" %}
+{% from "_assistant.html" import face %}
 {% block title %}{{ title }}{% endblock %}
 {% block content %}
 {% set failed = (status_code is defined and status_code >= 400) or title.startswith('Error') or 'not valid' in title or 'expired' in title or 'wrong' in title %}
 <div class="{{ 'card card-body' if user else '' }}" {% if user %}style="max-width:560px"{% endif %}>
-  <div class="status-icon {{ 'bad' if failed }}">{{ icon("alert" if failed else ("mail" if 'email' in title|lower else "check-circle")) }}</div>
+  {{ face(120, "sorry" if failed else "happy") }}
   <h1>{{ title }}</h1>
-  <p class="sub" style="margin-bottom:24px">{{ text }}</p>
+  <p class="sub">{{ text }}</p>
   {% if next_url %}<a class="btn primary" href="{{ next_url }}">Continue</a>
-  {% else %}<a class="btn" href="/">Go to home</a>{% endif %}
+  {% else %}<a class="btn" href="/">Go to the start page</a>{% endif %}
 </div>
 {% endblock %}

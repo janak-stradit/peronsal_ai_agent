@@ -1,38 +1,24 @@
-{% extends "base.html" %}
+{% extends "app_base.html" %}
 {% from "_icons.html" import icon %}
 {% from "_run_status.html" import run_badge %}
 {% from "_weather.html" import weather_cards %}
 {% from "_events.html" import event_cards %}
 {% from "_prospect.html" import prospect_cards %}
 {% from "_pitch.html" import pitch_cards %}
+{% from "_assistant.html" import face %}
 {% block title %}{{ section.title }}{% endblock %}
-{% block crumbs %}<a href="/dashboard">Dashboard</a> <span>/</span> <b>{{ section.title }}</b>{% endblock %}
 {% block content %}
-<a class="back" href="/dashboard">{{ icon("arrow-left") }}Back to dashboard</a>
+{% macro post(action, label, cls="btn", off=false) %}<form method="post" action="/sections/{{ section.id }}/{{ action }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="{{ cls }}" {% if off %}disabled{% endif %}>{{ label }}</button></form>{% endmacro %}
+<a class="back" href="/dashboard">{{ icon("arrow-left") }}Back to Today</a>
 <div class="page-head">
-  <div class="profile-head">
-    <span class="choice-icon {{ section.use_case }}">{{ icon(UC_ICONS.get(section.use_case, "layers")) }}</span>
-    <div><h1>{{ section.title }}</h1>
-      <div class="meta">
-        <span class="muted">{{ section.description }}</span>
-        {% if section.active %}<span class="badge dot ok">Active</span>{% else %}<span class="badge">Paused</span>{% endif %}
-      </div></div>
-  </div>
+  <div><h1>{{ section.title }}</h1><p>{{ section.description }}</p></div>
   <div class="page-actions">
-    <form method="post" action="/sections/{{ section.id }}/run" class="inline">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="btn primary" {% if running %}disabled{% endif %}>{{ icon("play") }}Run now</button></form>
-    {% if runs and runs|selectattr('status', 'in', ['succeeded', 'partial'])|list %}
-    <form method="post" action="/sections/{{ section.id }}/send" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="btn" title="Email the latest result to {{ user.email }}">{{ icon("mail") }}Send now</button></form>{% endif %}
-    {% if shown and shown.status in ('succeeded', 'partial') %}
-    <a class="btn" href="/sections/{{ section.id }}/pdf?run={{ shown.id }}" title="Download this result as a PDF">{{ icon("download") }}Download PDF</a>{% endif %}
-    {% if section.use_case == 'team_report' %}
-    <a class="btn" href="/sections/{{ section.id }}/csv" title="Export uploaded team rows as CSV">{{ icon("download") }}Export CSV</a>{% endif %}
-    <a class="btn" href="/sections/{{ section.id }}/edit">{{ icon("edit") }}Edit</a>
-    <form method="post" action="/sections/{{ section.id }}/toggle" class="inline">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="btn">{{ icon("pause" if section.active else "play") }}{{ 'Pause' if section.active else 'Resume' }}</button></form>
+    {{ post("run", "Do it now", "btn primary", running) }}
+    {% if runs and runs|selectattr('status', 'in', ['succeeded', 'partial'])|list %}{{ post("send", "Email it to me") }}{% endif %}
+    {% if shown and shown.status in ('succeeded', 'partial') %}<a class="btn" href="/sections/{{ section.id }}/pdf?run={{ shown.id }}">Download as PDF</a>{% endif %}
+    {% if section.use_case == 'team_report' %}<a class="btn" href="/sections/{{ section.id }}/csv">Download team rows (CSV)</a>{% endif %}
+    <a class="btn" href="/sections/{{ section.id }}/edit">Change</a>
+    {{ post("toggle", "Switch off" if section.active else "Switch on") }}
   </div>
 </div>
 <div class="grid grid-main">
@@ -40,17 +26,17 @@
     <div class="card">
       <div class="card-head">
         <div><h2>{% if shown and runs and shown.id != runs[0].id %}Earlier result{% else %}Latest result{% endif %}</h2>
-          <p>{% if shown %}{{ shown.started_at|dt }}{% if shown.provider %} · from {{ shown.provider|replace('_', ' ') }}{% if shown.from_cache %} (cached){% endif %}{% endif %}{% if shown.llm_model %} · summarised by {{ shown.llm_model }}{% endif %}{% else %}No runs yet{% endif %}</p></div>
+          <p>{% if shown %}Prepared {{ shown.started_at|dt }}{% if shown.provider %} from {{ shown.provider|replace('_', ' ') }}{% endif %}{% if shown.llm_model %}, summarised by {{ shown.llm_model }}{% endif %}{% else %}Not started yet{% endif %}</p></div>
         {% if shown %}{{ run_badge(shown.status) }}{% endif %}
       </div>
       <div class="card-body">
         {% if not shown %}
-          <div class="empty" style="padding:24px 0"><div class="empty-icon">{{ icon("play") }}</div><h3>Nothing here yet</h3>
-            <p>It runs next {{ section.next_run_at|dt if section.next_run_at else 'when you resume it' }}, or press Run now.</p></div>
+          <div class="bird-row">{{ face(120, "sleep") }}<div><h3>Nothing here yet</h3>
+            <p>{% if section.next_run_at %}I'll start {{ section.next_run_at|dt }}. Press Do it now if you don't want to wait.{% else %}This is switched off. Switch it on, or press Do it now.{% endif %}</p></div></div>
         {% elif shown.status == 'running' %}
-          <div class="empty" style="padding:24px 0"><div class="empty-icon"><span class="spinner lg"></span></div><h3>Gathering your {{ uc.name|lower }}…</h3><p>This usually takes a few seconds.</p></div>
+          <div class="bird-row">{{ face(120, "work") }}<div><h3>I'm working on it</h3><p>The result will appear here.</p></div></div>
         {% elif shown.status == 'failed' %}
-          <div class="alert bad" style="margin:0">{{ icon("alert") }}<div class="grow"><b>This run failed.</b> {{ shown.error }}</div></div>
+          <div class="bird-row" role="alert">{{ face(120, "sorry") }}<div><h3>This didn't work</h3><p>{{ shown.error }}</p></div></div>
         {% elif section.use_case == 'events' and shown.data %}
           {{ event_cards(section.settings, shown.data, shown.summary_md) }}
         {% elif section.use_case == 'weather' and shown.data %}
@@ -60,8 +46,8 @@
         {% elif section.use_case == 'thirty_sec_pitch' %}
           {{ pitch_cards(section, shown) }}
         {% elif section.use_case == 'news' %}
-          <div class="tldr-box" id="newsTldr" hidden><b>Top Takeaways Today</b><ul id="newsTldrList"></ul></div>
-          <div class="dash-pills" id="newsTopicPills" style="margin-bottom:14px"></div>
+          <div class="tldr-box" id="newsTldr" hidden><b>The short version</b><ul id="newsTldrList"></ul></div>
+          <div class="pills" id="newsTopicPills" style="margin-bottom:14px"></div>
           <div class="prose" id="newsProse">{{ shown.summary_md|md }}</div>
           <script>
           (function () {
@@ -81,17 +67,17 @@
                 var lnk = document.createElement('a');
                 lnk.className = 'news-pb-btn';
                 lnk.href = '/sections/new/prospect_brief?company=' + encodeURIComponent(guess);
-                lnk.textContent = 'Prospect Brief →';
+                lnk.textContent = 'Research this company';
                 a.parentNode.appendChild(lnk);
               }
             });
             var heads = prose.querySelectorAll('h2');
             if (heads.length < 2) return;
             var allBtn = document.createElement('button');
-            allBtn.type = 'button'; allBtn.className = 'dash-pill active'; allBtn.textContent = 'All (' + heads.length + ')';
+            allBtn.type = 'button'; allBtn.className = 'pill active'; allBtn.textContent = 'All (' + heads.length + ')';
             bar.appendChild(allBtn);
             function showTopic(idx) {
-              bar.querySelectorAll('.dash-pill').forEach(function (b, i) { b.classList.toggle('active', i === idx); });
+              bar.querySelectorAll('.pill').forEach(function (b, i) { b.classList.toggle('active', i === idx); });
               var cur = 0;
               Array.prototype.slice.call(prose.children).forEach(function (el) {
                 if (el.tagName === 'H2') cur++;
@@ -101,25 +87,25 @@
             allBtn.addEventListener('click', function () { showTopic(0); });
             heads.forEach(function (h, i) {
               var b = document.createElement('button');
-              b.type = 'button'; b.className = 'dash-pill'; b.textContent = h.textContent;
+              b.type = 'button'; b.className = 'pill'; b.textContent = h.textContent;
               b.addEventListener('click', function () { showTopic(i + 1); });
               bar.appendChild(b);
             });
           })();
           </script>
         {% elif section.use_case == 'team_report' %}
-          <div class="dash-pills" style="margin-bottom:14px" id="teamFilterBar">
-            <button type="button" class="dash-pill active" data-mode="all">Full Report</button>
-            <button type="button" class="dash-pill" data-mode="blockers">Blockers &amp; Deadlines Only</button>
+          <div class="pills" style="margin-bottom:14px" id="teamFilterBar">
+            <button type="button" class="pill active" data-mode="all">Full report</button>
+            <button type="button" class="pill" data-mode="blockers">Only blockers and deadlines</button>
           </div>
           <div class="prose" id="teamProse">{{ shown.summary_md|md }}</div>
           <script>
           (function () {
             var bar = document.getElementById('teamFilterBar'), prose = document.getElementById('teamProse');
             if (!bar || !prose) return;
-            bar.querySelectorAll('.dash-pill').forEach(function (btn) {
+            bar.querySelectorAll('.pill').forEach(function (btn) {
               btn.addEventListener('click', function () {
-                bar.querySelectorAll('.dash-pill').forEach(function (b) { b.classList.remove('active'); });
+                bar.querySelectorAll('.pill').forEach(function (b) { b.classList.remove('active'); });
                 btn.classList.add('active');
                 var onlyBlk = btn.dataset.mode === 'blockers';
                 prose.querySelectorAll('li').forEach(function (li) {
@@ -140,32 +126,32 @@
       </div>
     </div>
     <div class="card flush">
-      <div class="card-head"><div><h2>Run history</h2><p>The last 20 runs. Click one to see its result.</p></div></div>
+      <div class="card-head"><div><h2>Earlier results</h2><p>The last 20. Open one by its date.</p></div></div>
       <div class="table-wrap"><table>
-        <thead><tr><th>Started</th><th>Trigger</th><th>Status</th><th>Source</th><th>Items</th><th>Delivered</th></tr></thead>
+        <thead><tr><th>Started</th><th>Why</th><th>Status</th><th>Source</th><th>Items</th><th>Sent to</th></tr></thead>
         <tbody>
         {% for r in runs %}
           <tr class="{{ 'selected' if shown and r.id == shown.id }}">
             <td class="nowrap"><a href="/sections/{{ section.id }}?run={{ r.id }}">{{ r.started_at|dt }}</a></td>
-            <td>{{ {'schedule': 'Scheduled', 'manual': 'Run now', 'api': 'API'}[r.trigger] }}</td>
+            <td>{{ {'schedule': 'Scheduled', 'manual': 'You asked', 'api': 'API'}[r.trigger] }}</td>
             <td>{{ run_badge(r.status) }}</td>
             <td>{{ (r.provider or '-')|replace('_', ' ') }}{% if r.from_cache %} <span class="subtle">(cached)</span>{% endif %}</td>
             <td>{{ r.items_count }}</td>
-            <td>{{ {'app': 'Dashboard', 'email': 'Email', 'outbox': 'Outbox (email not set up)'}.get(r.delivered_via, '-') }}</td>
+            <td>{{ {'app': 'Today page', 'email': 'Email', 'outbox': 'Outbox (email not set up)'}.get(r.delivered_via, '-') }}</td>
           </tr>
-        {% else %}<tr><td colspan="6" class="empty">No runs yet.</td></tr>{% endfor %}
+        {% else %}<tr><td colspan="6" class="empty">Nothing yet.</td></tr>{% endfor %}
         </tbody></table></div>
     </div>
   </div>
   <div>
     <div class="card">
-      <div class="card-head"><h2>Schedule</h2></div>
+      <div class="card-head"><h2>When I do this</h2></div>
       <dl class="dl">
-        <dt>Runs</dt><dd>{{ section|schedule }}</dd>
+        <dt>Time</dt><dd>{{ section|schedule(friendly=true) }}</dd>
         <dt>Time zone</dt><dd>{{ user.timezone }}</dd>
-        <dt>Next run</dt><dd>{{ section.next_run_at|dt if section.next_run_at else 'Paused' }}</dd>
-        <dt>Last run</dt><dd>{{ section.last_run_at|dt if section.last_run_at else 'Never' }}</dd>
-        <dt>Deliver to</dt><dd>{{ 'Dashboard + email' if section.channel == 'email' else 'Dashboard' }}</dd>
+        <dt>Next</dt><dd>{{ section.next_run_at|dt if section.next_run_at else 'Switched off' }}</dd>
+        <dt>Last</dt><dd>{{ section.last_run_at|dt if section.last_run_at else 'Never' }}</dd>
+        <dt>Sent to</dt><dd>{{ 'Today page and email' if section.channel == 'email' else 'Today page' }}</dd>
       </dl>
     </div>
     {% if uploads is not none %}
@@ -177,7 +163,7 @@
         {% set exp_cnt = section.settings.members|length %}
         {% set pct = ((got_cnt * 100 / exp_cnt)|round|int) if exp_cnt else 0 %}
         <div style="padding:12px 20px 4px">
-          <div style="display:flex;justify-content:space-between;font-size:12.5px;font-weight:600;color:var(--text-2)">
+          <div style="display:flex;justify-content:space-between;font-size:14px;font-weight:600;color:var(--text-2)">
             <span>Submissions</span><span>{{ got_cnt }} of {{ exp_cnt }} uploaded ({{ [pct, 100]|min }}%)</span>
           </div>
           <div class="prog-track"><div class="prog-fill" style="width:{{ [pct, 100]|min }}%"></div></div>
@@ -192,7 +178,7 @@
     </div>
     {% endif %}
     <div class="card">
-      <div class="card-head"><h2>Settings</h2></div>
+      <div class="card-head"><h2>What you asked for</h2></div>
       <dl class="dl">
         {% if section.use_case == 'news' %}
         <dt>Topics</dt><dd>{{ section.settings.topics|join(', ') }}</dd>
@@ -201,7 +187,7 @@
         <dt>Stories</dt><dd>{{ [[section.settings.max_items|int, 10]|min, 6]|max }} per topic</dd>
         {% elif section.use_case == 'events' %}
         {% set ev_places = USE_CASES['events'].places(section.settings) %}
-        <dt>{{ 'Places' if ev_places|length > 1 else 'Near' }}</dt><dd><div class="place-chips">{% for p in ev_places %}<span class="place-chip" style="font-size:12px;padding:2px 8px">{{ p.location.name }}</span>{% endfor %}</div></dd>
+        <dt>{{ 'Places' if ev_places|length > 1 else 'Near' }}</dt><dd><div class="place-chips">{% for p in ev_places %}<span class="place-chip" style="font-size:14px;padding:2px 8px">{{ p.location.name }}</span>{% endfor %}</div></dd>
         <dt>Radius</dt><dd>{{ section.settings.radius }} miles{% if USE_CASES['events'].country_code(section.settings.location) in USE_CASES['events'].GOOGLE_FIRST %}<br><span class="subtle">Google Events covers the whole city</span>{% endif %}</dd>
         <dt>Looks ahead</dt><dd>{{ section.settings.days }} days</dd>
         <dt>Categories</dt><dd>{{ section.settings.categories|join(', ') or 'All' }}</dd>
@@ -234,11 +220,11 @@
       </dl>
     </div>
     <div class="card danger-zone">
-      <div class="card-head"><div><h2>Delete section</h2><p>Removes the section and its run history.</p></div></div>
+      <div class="card-head"><div><h2>Delete this routine</h2><p>Removes it and all its results.</p></div></div>
       <div class="card-body">
-        <form method="post" action="/sections/{{ section.id }}/delete" onsubmit="return confirm('Delete this section and its history?')">
+        <form method="post" action="/sections/{{ section.id }}/delete" onsubmit="return confirm('Delete this routine and all its results?')">
           <input type="hidden" name="csrf" value="{{ csrf }}">
-          <button class="btn sm danger-outline">{{ icon("trash") }}Delete section</button></form>
+          <button class="btn sm danger-outline">{{ icon("trash") }}Delete routine</button></form>
       </div>
     </div>
   </div>

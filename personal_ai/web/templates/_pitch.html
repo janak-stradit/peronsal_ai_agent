@@ -11,10 +11,10 @@
 
 <div class="pb-offer-box" style="border-left:4px solid var(--primary)">
   <div class="pb-hook-head">
-    <div class="dash-pills" id="ptPills">
-      <button type="button" class="dash-pill active" data-ver="p30">30-Sec Pitch</button>
-      <button type="button" class="dash-pill" data-ver="p15">15-Sec Hook</button>
-      <button type="button" class="dash-pill" data-ver="bullets">3-Bullet Summary</button>
+    <div class="pills" id="ptPills">
+      <button type="button" class="pill active" data-ver="p30">30-Sec Pitch</button>
+      <button type="button" class="pill" data-ver="p15">15-Sec Hook</button>
+      <button type="button" class="pill" data-ver="bullets">3-Bullet Summary</button>
     </div>
     <div style="display:flex;gap:6px;flex-wrap:wrap">
       <button type="button" class="btn sm" id="ptTimerBtn">Start 30s Timer</button>
@@ -27,7 +27,7 @@
     data-p15="{{ pt.hook_15s }}"
     data-bullets="• Problem: {{ pt.problem }}&#10;• Value: {{ pt.value }}&#10;• Ask: {{ pt.ask }}"
     data-title="{{ section.title }}">{{ pt.pitch_30s }}</textarea>
-  <div id="ptLive" class="muted" style="font-size:12px;margin-top:6px">Live check: {{ pt.words }} words (~{{ pt.seconds }}s at 150 wpm)</div>
+  <div id="ptLive" class="muted" style="font-size:14px;margin-top:6px">Live check: {{ pt.words }} words (~{{ pt.seconds }}s at 150 wpm)</div>
 </div>
 
 <div class="pb-grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">
@@ -57,9 +57,9 @@
     var mailto = document.getElementById('ptMailto');
     if (mailto) mailto.href = 'mailto:?subject=' + encodeURIComponent(out.dataset.title || 'Quick Pitch') + '&body=' + encodeURIComponent(out.value);
   }
-  document.querySelectorAll('#ptPills .dash-pill').forEach(function (b) {
+  document.querySelectorAll('#ptPills .pill').forEach(function (b) {
     b.addEventListener('click', function () {
-      document.querySelectorAll('#ptPills .dash-pill').forEach(function (x) { x.classList.remove('active'); });
+      document.querySelectorAll('#ptPills .pill').forEach(function (x) { x.classList.remove('active'); });
       b.classList.add('active');
       out.value = out.dataset[b.dataset.ver] || '';
       autoSize(out); recount();

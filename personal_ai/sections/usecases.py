@@ -94,7 +94,7 @@ class NewsUseCase:
         if not topics:
             raise SettingsError("Add at least one topic, such as: artificial intelligence, startups.")
         if len(topics) > 10:
-            raise SettingsError("Use at most 10 topics per section.")
+            raise SettingsError("Use at most 10 topics per routine.")
         language = form.get("language") or "en"
         country = (form.get("country") or "").lower()
         if language not in LANGUAGES:
@@ -333,7 +333,7 @@ class WeatherUseCase:
         if not queries:
             raise SettingsError("Enter a city or place, such as: Pune, India.")
         if len(queries) > MAX_CITIES:
-            raise SettingsError(f"Use at most {MAX_CITIES} cities per weather section.")
+            raise SettingsError(f"Use at most {MAX_CITIES} cities per weather routine.")
         units = form.get("units") or "metric"
         if units not in ("metric", "imperial"):
             raise SettingsError("Units must be metric or imperial.")
@@ -492,7 +492,7 @@ class EventsUseCase:
         if not queries:
             raise SettingsError("Enter a city or area, such as: Pune, India.")
         if len(queries) > MAX_CITIES:
-            raise SettingsError(f"Use at most {MAX_CITIES} cities or areas per events section.")
+            raise SettingsError(f"Use at most {MAX_CITIES} cities or areas per events routine.")
         try:
             radius = int(form.get("radius") or 10)
             days = int(form.get("days_ahead") or form.get("days") or 7)

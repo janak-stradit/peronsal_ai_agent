@@ -16,7 +16,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from jinja2 import pass_context
@@ -30,6 +30,7 @@ from . import services as svc
 from .api import router as api_router
 from .sections_api import router as sections_api_router
 from . import sections_web
+from . import push, talk, today
 from ..sections.service import Deps, list_sections
 from .runtime import client, ctx, tx
 from .services import TIMEZONES, ServiceError
@@ -53,22 +54,27 @@ MESSAGES = {
     "status_changed": "Status changed.",
     "role_changed": "Role changed.",
     "deleted": "User deleted.",
-    "section_created": "Section created. It will run at its scheduled time, or press Run now.",
-    "section_running": "Running now. This page refreshes until the result is ready.",
-    "section_saved": "Section saved.",
-    "section_paused": "Section paused. It won't run until you resume it.",
-    "section_resumed": "Section resumed.",
-    "section_deleted": "Section deleted.",
+    "section_created": "Saved. I'll do it at the time you picked, or press Do it now.",
+    "section_running": "Working on it. The result will appear here.",
+    "section_saved": "Saved.",
+    "section_paused": "Switched off. I'll leave it alone until you switch it back on.",
+    "section_resumed": "Switched on again.",
+    "section_deleted": "Deleted.",
     "upload_saved": "Thanks. Your file was uploaded and will be in this week's team report.",
     "upload_replaced": "Your earlier file for that week was replaced with the new one.",
     "upload_deleted": "The file was removed.",
     "section_sent": "Sent. The briefing is on its way to your email.",
     "section_sent_outbox": "Email isn't set up on the server, so the briefing was saved to the outbox folder.",
-    "send_nothing": "There is no result to send yet. Press Run now first.",
+    "send_nothing": "There is no result to send yet. Press Do it now first.",
     "send_unconfirmed": "Confirm your email address before sending briefings to it.",
     "send_limit": "You've sent 10 emails in the last hour. Try again later.",
     "send_failed": "The email could not be sent: the mail server refused it. An admin needs to check the SMTP settings.",
     "email_confirmed": "Email address marked as confirmed.",
+    "all_set": "All set. I'm getting your first results now.",
+    "trying_again": "Trying again now.",
+    "routine_paused": "Switched off. I'll leave it alone until you switch it back on.",
+    "routine_resumed": "Switched on again.",
+    "ask_unsure": "I'm not sure which kind of help fits that. Pick the closest one here.",
 }
 
 
@@ -333,19 +339,32 @@ def create_app(settings: Settings | None = None, *, connect_fn=None, send_mail_f
                 return render(request, "reset.html", e.status, token=token, email=peek["email"], error=e.message)
         return redirect("/login?msg=password_set")
 
+    # ------------------------------------------------------------------ installable app (PWA)
+
+    @app.get("/sw.js", include_in_schema=False)
+    def service_worker():  # served from the root so that it covers every page
+        return FileResponse(HERE / "static" / "sw.js", media_type="text/javascript")
+
+    @app.get("/install", response_class=HTMLResponse, include_in_schema=False)
+    def install_page(request: Request):
+        with tx(request) as conn:
+            _, user = require_user(request, conn)
+        return render(request, "install.html", user=user)
+
     # ------------------------------------------------------------------ signed-in user
 
     @app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
     def dashboard(request: Request):
         with tx(request) as conn:
             _, user = require_user(request, conn)
-            recent = acc.list_activity(conn, user_id=str(user["id"]), limit=10)
             sections = list_sections(conn, user["id"])
-        return render(request, "dashboard.html", user=user, recent=recent, sections=sections,
-                      running=any(s["run_status"] == "running" for s in sections))
+        if not sections:
+            return render(request, "first_visit.html", user=user, starters=sections_web.starters_for(user), v={}, errors={})
+        return render(request, "today.html", user=user, today=today.build(user, sections))
 
     def account_page(request: Request, conn, session, user, status=200, error=None):
         return render(request, "account.html", status, user=user, sessions=acc.list_sessions(conn, user["id"]),
+                      recent=acc.list_activity(conn, user_id=str(user["id"]), limit=10),
                       this_session=session["id"], timezones=TIMEZONES, error=error)
 
     @app.get("/account", response_class=HTMLResponse, include_in_schema=False)
@@ -522,8 +541,11 @@ def create_app(settings: Settings | None = None, *, connect_fn=None, send_mail_f
                         headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     from types import SimpleNamespace
-    sections_web.register(app, templates, SimpleNamespace(render=render, read_form=read_form, require_user=require_user,
-                                                          require_admin=require_admin, redirect=redirect))
+    helpers = SimpleNamespace(render=render, read_form=read_form, require_user=require_user,
+                              require_admin=require_admin, redirect=redirect)
+    sections_web.register(app, templates, helpers)
+    talk.register(app, helpers)
+    push.register(app, templates, helpers)
     return app
 
 
@@ -537,11 +559,11 @@ ACTION_LABELS = {
     "sessions_revoked": "Sessions signed out", "user_created": "User created", "user_disabled": "User disabled",
     "user_enabled": "User enabled", "role_changed": "Role changed", "user_deleted": "User deleted",
     "admin_bootstrapped": "Admin account set up", "activity_exported": "Exported activity log",
-    "section_created": "Created section", "section_updated": "Updated section", "section_paused": "Paused section",
-    "section_resumed": "Resumed section", "section_deleted": "Deleted section", "section_run_started": "Section run started",
-    "section_run_finished": "Section run finished", "section_sent": "Emailed briefing", "team_upload": "Uploaded weekly work file",
+    "section_created": "Added routine", "section_updated": "Changed routine", "section_paused": "Switched off routine",
+    "section_resumed": "Switched on routine", "section_deleted": "Deleted routine", "section_run_started": "Routine started",
+    "section_run_finished": "Routine finished", "section_sent": "Emailed briefing", "team_upload": "Uploaded weekly work file",
     "team_upload_deleted": "Removed weekly work file",
-    "section_send_failed": "Briefing email failed",
+    "section_send_failed": "Briefing email failed", "user_sections_updated": "Changed what they can use",
 }
 
 

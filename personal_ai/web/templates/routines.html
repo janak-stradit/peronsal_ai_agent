@@ -1,0 +1,23 @@
+{% extends "app_base.html" %}
+{% from "_assistant.html" import face %}
+{% block title %}Routines{% endblock %}
+{% block content %}
+<div class="narrow">
+  <div class="routines-head"><div><h1>What I do for you</h1><p class="lead">Switch anything off for a while. I'll remember your choices.</p></div>
+  <a class="btn-main" href="/sections/new">Add something new</a></div>
+  {% if sections %}
+  <ul class="routines">
+    {% for s in sections %}
+    <li>
+      <div class="routine-text"><a href="/sections/{{ s.id }}">{{ s.title }}</a>
+        <span>{{ s|schedule(friendly=true) if s.active else 'Switched off' }}{% if s.channel == 'email' %}, by email{% endif %}</span>
+        {% if s.run_status == 'failed' %}<span class="field-error">The last try didn't work</span>{% endif %}</div>
+      <a class="btn-quiet" href="/sections/{{ s.id }}/edit" aria-label="Change {{ s.title }}">Change</a>
+      <form method="post" action="/sections/{{ s.id }}/toggle"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="routines">
+        <button class="switch" role="switch" aria-checked="{{ 'true' if s.active else 'false' }}" aria-label="{{ s.title }}"><span></span></button></form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<div class="bird-row">{{ face(120, "sleep") }}<p class="lead">Nothing to do yet. Add something and I'll start on it.</p></div>{% endif %}
+</div>
+{% endblock %}

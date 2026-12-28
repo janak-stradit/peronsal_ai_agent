@@ -59,6 +59,12 @@ def run_due(connect: Callable, deps: Deps) -> int:
             except Exception:
                 log.exception("scheduled run %s crashed", c["run_id"])
                 conn.rollback()
+        try:
+            from ..web.push import tell_finished
+            tell_finished(conn, deps, [c["run_id"] for c in claimed])
+        except Exception:  # a notification must never stop the schedule
+            log.exception("notifications failed")
+            conn.rollback()
         # Runs left "running" by a crash or restart: mark them failed so the section can run again.
         execute(conn, """UPDATE core.section_runs SET status = 'failed', finished_at = now(),
                                 error = 'Interrupted (server stopped or crashed during the run).'

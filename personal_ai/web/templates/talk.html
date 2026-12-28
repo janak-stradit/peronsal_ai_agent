@@ -1,0 +1,49 @@
+{% from "_assistant.html" import face %}
+{% from "_icons.html" import icon %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Talk · Personal AI</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/today.css">
+  <link rel="stylesheet" href="/static/talk.css">
+  {% include "_pwa_head.html" %}
+  <script src="/static/app.js" defer></script>
+  <script src="/static/talk.js" defer></script>
+</head>
+<body class="app talk" data-state="ready" data-name="{{ first_name }}">
+<header class="talk-head">
+  <a href="/dashboard">{{ icon("arrow-left") }}Today</a>
+  <button type="button" id="mode">Type instead</button>
+</header>
+<main class="talk-main">
+  <button type="button" class="bird" id="bird" aria-label="Interrupt" disabled>
+    <span class="ring" aria-hidden="true"></span><span class="ring two" aria-hidden="true"></span>
+    <span class="moods" aria-hidden="true">{% for mood in ["happy", "work", "sorry"] %}<span data-mood="{{ mood }}">{{ face(168, mood) }}</span>{% endfor %}</span>
+  </button>
+  <div class="talk-status" role="status"><h1 id="status">Hi {{ first_name }}</h1><p id="hint">Ask me anything, or tell me what to set up.</p></div>
+  <div class="log" id="log" role="log" aria-label="Conversation" tabindex="0"></div>
+  <div id="card"></div>
+  <p class="talk-note" id="note" hidden></p>
+</main>
+<footer class="talk-foot">
+  <input type="hidden" id="csrf" value="{{ csrf }}">
+  <div id="before">
+    <button type="button" class="start" id="start">{{ icon("mic") }}<span>Start talking</span></button>
+    <p class="small" id="privacy">To understand you, your browser may send your voice to its maker, such as Google or Apple. I only receive the words, and I don't store the conversation.</p>
+  </div>
+  <div class="call" id="call" hidden>
+    <button type="button" id="mute" aria-pressed="false">{{ icon("mic") }}<span>Mute</span></button>
+    <button type="button" class="end" id="end">{{ icon("close") }}<span>End</span></button>
+  </div>
+  <form class="type" id="type" hidden>
+    <label class="sr-only" for="words">Your message</label>
+    <input id="words" maxlength="2000" autocomplete="off" placeholder="Type to me">
+    <button>Send</button>
+  </form>
+</footer>
+<noscript><p class="talk-note">Talking needs JavaScript. You can still <a href="/dashboard">use the Today page</a>.</p></noscript>
+</body>
+</html>

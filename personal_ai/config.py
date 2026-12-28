@@ -78,6 +78,7 @@ class Settings:
     weatherapi_key: str = ""
     ticketmaster_api_key: str = ""
     serpapi_api_key: str = ""
+    vapid_private_key: str = ""                  # notifications; make one with: python -m personal_ai.cli push-key
     scheduler_enabled: bool = True               # run due sections inside the web server
 
     @property
@@ -141,5 +142,6 @@ def load_settings() -> Settings:
         weatherapi_key=e("WEATHERAPI_KEY", ""),
         ticketmaster_api_key=e("TICKETMASTER_API_KEY", ""),
         serpapi_api_key=e("SERPAPI_API_KEY", ""),
+        vapid_private_key=e("VAPID_PRIVATE_KEY", ""),
         scheduler_enabled=_bool(e("SCHEDULER_ENABLED"), True),
     )

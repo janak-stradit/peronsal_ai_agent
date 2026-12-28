@@ -1,7 +1,6 @@
 {% extends "auth_base.html" %}
 {% block title %}Set password{% endblock %}
 {% block content %}
-<div class="status-icon">{{ icon("key") }}</div>
 <h1>Set a new password</h1>
 <p class="sub">For <b>{{ email }}</b></p>
 <form method="post" action="/reset-password" class="form">

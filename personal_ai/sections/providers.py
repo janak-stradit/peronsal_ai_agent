@@ -231,6 +231,18 @@ def geocode_search(name: str, count: int = 8, http: Http = http_get_json) -> lis
     return out
 
 
+def reverse_geocode(latitude: float, longitude: float, http: Http = http_get_json) -> str | None:
+    """"City, State, Country" for a position (Nominatim), or None where there is no town, such as at sea."""
+    data = http("https://nominatim.openstreetmap.org/reverse",
+                {"lat": round(latitude, 2), "lon": round(longitude, 2), "format": "jsonv2", "zoom": 10,
+                 "addressdetails": 1, "accept-language": "en"})
+    addr = (data.get("address") or {}) if isinstance(data, dict) else {}
+    city = next((addr[k] for k in ("city", "town", "village", "municipality", "county") if addr.get(k)), None)
+    if not city:
+        return None
+    return ", ".join(dict.fromkeys(p for p in (city, addr.get("state"), addr.get("country")) if p))
+
+
 def geocode(name: str, http: Http = http_get_json) -> dict | None:
     """Best match for a place name (Open-Meteo primary, Nominatim fallback)."""
     q = (name or "").strip()

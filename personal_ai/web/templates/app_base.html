@@ -1,0 +1,55 @@
+{% from "_icons.html" import icon %}
+{# Every signed-in page: four destinations, and a second row of links for admins. #}
+{% set path = request.url.path %}
+{% set in_admin = user.role == 'admin' and (path.startswith('/admin') or path.startswith('/team-reports')) %}
+{% macro nav_links() %}
+<a href="/dashboard" {% if path == '/dashboard' %}aria-current="page"{% endif %}>Today</a>
+<a href="/talk">Talk</a>
+<a href="/routines" {% if path == '/routines' or path.startswith('/sections') %}aria-current="page"{% endif %}>Routines</a>
+<a href="/account" {% if path == '/account' %}aria-current="page"{% endif %}>Account</a>
+{% if user.role == 'admin' %}<a href="/admin/users" {% if in_admin %}aria-current="page"{% endif %}>Admin</a>{% endif %}
+{% endmacro %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{% block title %}Personal AI{% endblock %} · Personal AI</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/today.css">
+  {% include "_pwa_head.html" %}
+  <script src="/static/app.js" defer></script>{% if push_key() %}
+  <script src="/static/push.js" defer></script>{% endif %}
+</head>
+<body class="app"{% if (today and today.running) or running %} data-running="1"{% endif %}{% if push_key() %} data-push-key="{{ push_key() }}" data-user="{{ user.id }}" data-csrf="{{ csrf }}"{% endif %}>
+<header class="app-head">
+  <a class="app-name" href="/dashboard">Personal AI</a>
+  <nav class="app-nav" aria-label="Main">{{ nav_links() }}</nav>
+  {% if today %}<span class="app-date">{{ today.date }}</span>{% endif %}
+</header>
+{% if in_admin %}
+<nav class="admin-nav" aria-label="Admin">
+  {% for href, label in [('/admin/users', 'People'), ('/admin/runs', 'Routine runs'), ('/admin/usage', 'Usage and cost'), ('/admin/activity', 'Activity log'), ('/team-reports', 'Weekly work upload')] %}
+  <a href="{{ href }}" {% if path.startswith(href) %}aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+  <a href="/docs" target="_blank" rel="noopener">API docs</a>
+</nav>
+{% endif %}
+<main class="app-main">
+  <div class="note offline-note" role="status"><b>You're offline.</b> {% if today %}This is what I had ready at {{ today.saved_at }} on {{ today.date }}. {% endif %}I'll update it when you're back online.</div>
+  {% if msg %}<div class="note good" role="status">{{ msg }}</div>{% endif %}
+  {% if error %}<div class="note bad" role="alert">{{ error }}</div>{% endif %}
+  {% if not user.email_verified_at %}
+  <div class="note">
+    <span>Please confirm your email address, <b>{{ user.email }}</b>, so I can email you. The link is in your inbox.</span>
+    <form method="post" action="/verify-email/resend"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="text-btn">Send the link again</button></form>
+  </div>
+  {% endif %}
+  {% block content %}{% endblock %}
+</main>
+<footer class="app-foot">
+  <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}">Signed in as {{ user.email }}. <button class="text-btn">Sign out</button></form>
+</footer>
+<nav class="app-tabs" aria-label="Main">{{ nav_links() }}</nav>
+</body>
+</html>

@@ -18,7 +18,7 @@
     <select name="timezone" id="tz">
       {% for tz in timezones %}<option {% if tz == (form.timezone or 'UTC') %}selected{% endif %}>{{ tz }}</option>{% endfor %}
     </select>
-    <small>Briefings are scheduled in this time zone.</small></label>
+    <small>I use this time zone for your schedule.</small></label>
   <button class="btn primary block">Create account</button>
 </form>
 <p class="alt">Already have an account? <a href="/login">Sign in</a></p>

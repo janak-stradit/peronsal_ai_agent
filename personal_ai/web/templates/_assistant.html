@@ -1,0 +1,2 @@
+{# The early bird. Moods: happy, work, sorry, sleep. Decorative: the words next to it carry the meaning. #}
+{% macro face(size=132, mood="happy") %}<span class="face" style="width:{{ size }}px" aria-hidden="true"><img src="/static/bird/{{ mood }}.webp" alt="">{% if mood == "happy" %}<img class="shut" src="/static/bird/blink.webp" alt="">{% endif %}</span>{% endmacro %}

@@ -12,13 +12,13 @@
 {% if pb.structured %}
 <div class="pb-grid">
   <div class="pb-subcard">
-    <h3>1. Strategy Priorities <span class="badge ok">Sourced</span></h3>
+    <h3>Strategy Priorities <span class="badge ok">Sourced</span></h3>
     <ul>
       {% for item in pb.priorities %}<li>{{ item }}</li>{% else %}<li class="muted">No priorities extracted.</li>{% endfor %}
     </ul>
   </div>
   <div class="pb-subcard">
-    <h3>2. Likely Pain Points <span class="badge warn">Inferred</span></h3>
+    <h3>Likely Pain Points <span class="badge warn">Inferred</span></h3>
     <ul>
       {% for item in pb.pains %}
         <li>{{ item|replace('[unverified]', '')|trim }}{% if '[unverified]' in item %} <span class="badge warn">[unverified]</span>{% endif %}</li>
@@ -28,7 +28,7 @@
 </div>
 
 <div class="pb-subcard pb-news-card">
-  <h3>3. Recent News &amp; Signals <span class="badge brand">Last 30 days</span></h3>
+  <h3>Recent News &amp; Signals <span class="badge brand">Last 30 days</span></h3>
   {% for n in pb.news %}
   <a class="pb-news-item" href="{{ n.url }}" target="_blank" rel="noopener">
     <div><b>{{ n.title }}</b><span>{{ n.detail }}{% if n.meta %} · {{ n.meta }}{% endif %}</span></div>
@@ -38,16 +38,16 @@
 </div>
 
 <div class="pb-offer-box">
-  <div class="pb-box-label">4. Suggested Advisory Offer <span class="subtle" style="text-transform:none;font-weight:500">(editable before copying)</span></div>
+  <div class="pb-box-label">Suggested Advisory Offer <span class="subtle" style="text-transform:none;font-weight:500">(editable before copying)</span></div>
   <textarea id="pbOfferEdit" class="pb-inline-edit" rows="4">{{ pb.offer }}</textarea>
 </div>
 
 <div class="pb-hook-box" id="pbHookBox" data-company="{{ section.settings.company_name }}" data-persona="{{ section.settings.get('target_persona', '') }}" data-hook="{{ pb.hook }}" data-offer="{{ pb.offer }}">
   <div class="pb-hook-head">
-    <div class="dash-pills">
-      <button type="button" class="dash-pill active" data-fmt="dm">LinkedIn DM</button>
-      <button type="button" class="dash-pill" data-fmt="email">Cold Email</button>
-      <button type="button" class="dash-pill" data-fmt="warm">Warm Intro</button>
+    <div class="pills">
+      <button type="button" class="pill active" data-fmt="dm">LinkedIn DM</button>
+      <button type="button" class="pill" data-fmt="email">Cold Email</button>
+      <button type="button" class="pill" data-fmt="warm">Warm Intro</button>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
       <a class="btn sm" id="pbMailto" href="#">Open Email Draft</a>
@@ -86,9 +86,9 @@
     el.style.height = 'auto';
     el.style.height = Math.max(el.scrollHeight + 2, 54) + 'px';
   }
-  box.querySelectorAll('.dash-pill').forEach(function (btn) {
+  box.querySelectorAll('.pill').forEach(function (btn) {
     btn.addEventListener('click', function () {
-      box.querySelectorAll('.dash-pill').forEach(function (b) { b.classList.remove('active'); });
+      box.querySelectorAll('.pill').forEach(function (b) { b.classList.remove('active'); });
       btn.classList.add('active');
       out.value = buildFmt(btn.dataset.fmt);
       autoSize(out);

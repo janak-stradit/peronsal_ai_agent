@@ -135,6 +135,13 @@ def cmd_web(args, settings, conn) -> int:
     return 0
 
 
+def cmd_push_key(args, settings, conn) -> int:
+    from .web.push import new_private_key
+    print(f"VAPID_PRIVATE_KEY={new_private_key()}")
+    print("# Add the line above to .env and restart. Keep it secret, and keep it: changing it turns notifications off on every device.")
+    return 0
+
+
 def cmd_run_due(args, settings, conn) -> int:
     """Run sections that are due now (for Task Scheduler / cron when the web server's scheduler is off)."""
     from .db import connect as db_connect
@@ -189,6 +196,9 @@ def main(argv: list[str] | None = None) -> int:
 
     rd = sub.add_parser("run-due", help="run news and weather sections that are due now")
     rd.set_defaults(fn=cmd_run_due)
+
+    pk = sub.add_parser("push-key", help="make the key that notifications need")
+    pk.set_defaults(fn=cmd_push_key)
 
     args = p.parse_args(argv)
     if args.cmd in {"watch", "feeds"} and args.action in {"add", "remove", "disable"} and not args.name:
