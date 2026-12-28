@@ -55,7 +55,7 @@ def make(settings: Settings, folder: Path = FOLDER) -> Path:
 
 
 def _counts(conn) -> dict:
-    tables = query(conn, """SELECT format('%%I.%%I', schemaname, tablename) AS t FROM pg_tables
+    tables = query(conn, """SELECT format('%I.%I', schemaname, tablename) AS t FROM pg_tables
                             WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY 1""", ())
     return {r["t"]: query_one(conn, f"SELECT count(*) AS n FROM {r['t']}")["n"] for r in tables}
 
