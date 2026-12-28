@@ -15,6 +15,8 @@
     <a class="btn-quiet" id="alertsInstall" href="/install" hidden>Show me how to install</a>
     <a class="btn-quiet" href="/dashboard" id="alertsLater">Not now</a>
   </div>
+  <form method="post" action="/notifications/quiet" class="card"><div class="card-head"><div><h2>Quiet hours</h2><p>I send at most three messages a day and keep one free for something urgent. In your quiet hours only the routines you planned for then can reach you. Everything else waits on Today.</p></div></div>
+  <div class="card-body form"><input type="hidden" name="csrf" value="{{ csrf }}"><div class="grid grid-2">{% for name, label in [("quiet_from", "From"), ("quiet_to", "Until")] %}<label class="field"><span>{{ label }}</span><select name="{{ name }}">{% for n in range(24) %}<option value="{{ n }}" {% if quiet[name] == n %}selected{% endif %}>{{ "%02d:00"|format(n) }}</option>{% endfor %}</select></label>{% endfor %}</div><div><button class="btn-line">Save quiet hours</button></div></div></form>
   <p class="hint">This is only for the device you're using now. Messages travel through your browser maker's service, encrypted, and only name what is ready. Signing out stops them.</p>
 </div>
 {% endblock %}

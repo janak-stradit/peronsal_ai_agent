@@ -10,5 +10,6 @@
 {% if quiet %}<details class="fold"><summary>Less important ({{ quiet|length }})</summary><p class="from">You often dismiss these, so I keep them here.</p><ul class="needs">{% for i in quiet %}{{ need(i, csrf) }}{% endfor %}</ul></details>{% endif %}
 {% if muted %}<section><h2>Switched off</h2>{% for key, label in muted.items() %}
 <form method="post" action="/desk/respond" class="line-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ key }}"><span>{{ label }}</span><button class="btn-quiet" name="state" value="unmute">Switch on</button></form>{% endfor %}</section>{% endif %}
+<p class="more-actions"><a class="btn-quiet" href="/desk/review">Your weekly review</a><a class="btn-quiet" href="/notifications">Notifications and quiet hours</a></p>
 </div>
 {% endblock %}

@@ -21,7 +21,7 @@ from ..web import push
 from ..web.runtime import client, tx
 from ..web.services import ServiceError
 from ..web.today import zone
-from . import agenda, attention, book, meetings, people, store, thinking, web_more
+from . import agenda, attention, book, meetings, people, review, store, thinking, web_more
 
 AGENT = "desk"
 DRAFT = """You draft one email for the person you assist. Write in their voice, plainly and briefly, ready to send. Use only \
@@ -265,7 +265,11 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
         if what not in works:
             raise ServiceError(404, "I don't know how to do that.")
         work, action, msg = works[what]
-        return change(request, f, work, "/desk/memory", action, msg)
+        return change(request, f, work, "/desk/review" if f.get("back") == "review" else "/desk/memory", action, msg)
+
+    @app.get("/desk/review", response_class=HTMLResponse, include_in_schema=False)
+    def weekly_review(request: Request):
+        return page(request, "desk_review.html", lambda d: {"r": review.week(d)})
 
     # ---- spaces
 

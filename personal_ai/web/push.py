@@ -165,20 +165,23 @@ def tell_finished(conn, deps, run_ids: list) -> None:
     if not run_ids or not public_key(deps.settings.vapid_private_key):
         return
     marks = ", ".join(["%s::uuid"] * len(run_ids))
-    rows = query(conn, f"""SELECT s.id, s.user_id, s.use_case, s.title, r.status,
+    rows = query(conn, f"""SELECT s.id, s.user_id, u.timezone, r.id AS run_id, s.use_case, s.title, r.status,
                                   CASE WHEN s.use_case = 'weather' THEN r.data END AS data
                            FROM core.section_runs r JOIN core.sections s ON s.id = r.section_id
-                           WHERE r.id IN ({marks}) AND r.status <> 'running' ORDER BY r.started_at""", [str(i) for i in run_ids])
+                           JOIN core.users u ON u.id = s.user_id WHERE r.id IN ({marks}) AND r.status <> 'running' ORDER BY r.started_at""", [str(i) for i in run_ids])
+    from . import quiet
     people: dict = {}
     for r in rows:
         people.setdefault(r["user_id"], []).append(r)
     for user_id, results in people.items():
-        send(conn, deps, user_id, message(results))
+        quiet.interrupt(conn, deps, {"id": user_id, "timezone": results[0]["timezone"]}, f"routine:{results[0]['run_id']}", message(results), routine=True)
 
 
 # ---------------------------------------------------------------------------- pages
 
 def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
+    from . import quiet
+
     templates.env.globals["push_key"] = lambda: public_key(app.state.deps.settings.vapid_private_key)
 
     def ready():
@@ -189,8 +192,17 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
     def notifications(request: Request):
         with tx(request) as conn:
             _, user = h.require_user(request, conn)
+            hours = quiet.hours(conn, user["id"])
         ready()
-        return h.render(request, "notifications.html", user=user)
+        return h.render(request, "notifications.html", user=user, quiet=hours)
+
+    @app.post("/notifications/quiet", include_in_schema=False)
+    async def quiet_hours(request: Request):
+        form = await h.read_form(request)
+        with tx(request) as conn:
+            _, user = h.require_user(request, conn)
+            quiet.set_hours(conn, user["id"], form.get("quiet_from", ""), form.get("quiet_to", ""))
+        return h.redirect("/notifications?msg=desk_saved")
 
     @app.post("/api/push/on", include_in_schema=False)
     async def turn_on(request: Request):

@@ -1,0 +1,15 @@
+{% extends "app_base.html" %}
+{% block title %}Weekly review{% endblock %}
+{% macro number(label, now, before, n, what, better) %}<li><span><b>{{ label }}</b><br>{{ ("From " ~ n ~ " " ~ what ~ " in the last 30 days") if n else "Nothing to measure yet" }}{% if before is not none and now is not none %}. {{ before }}% in the 30 days before{% endif %}<br><small>{{ better }}</small></span><b class="big-number">{{ now ~ "%" if now is not none else "–" }}</b></li>{% endmacro %}
+{% block content %}
+<div class="narrow">
+<div class="page-head"><div><h1>Your week with me</h1><p>You kept {{ r.kept }} promise{{ 's' if r.kept != 1 }} this week, and {{ r.open }} {{ 'are' if r.open != 1 else 'is' }} still open.</p></div></div>
+{% if r.check %}<section><h2>Did I get this right?</h2><ul class="needs">{% for m in r.check %}<li class="need"><div class="need-text"><b>{{ m.name ~ ": " if m.name }}{{ m.body }}</b><small>{{ space_names[m.space_id|string] }}. {{ m.source }}</small></div><div class="need-do"><form method="post" action="/desk/memory/{{ m.id }}/confirm"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="review"><button class="btn-main">Yes, keep it</button><button class="btn-quiet" formaction="/desk/memory/{{ m.id }}/forget">Forget it</button></form></div></li>{% endfor %}</ul></section>{% endif %}
+<section><h2>What I learned this week</h2>{% if r.learned %}<ul class="plain-list">{% for m in r.learned %}<li><span>{{ m.name ~ ": " if m.name }}{{ m.body }}<br><small>{{ space_names[m.space_id|string] }}. {{ m.source }}</small></span><form method="post" action="/desk/memory/{{ m.id }}/forget"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="review"><button class="btn-quiet">Forget it</button></form></li>{% endfor %}</ul><p class="from">To change one, open <a href="/desk/memory">What I know</a>.</p>{% else %}<p>Nothing new. Tell me things in Talk, or under <a href="/desk/memory">What I know</a>.</p>{% endif %}</section>
+<section><h2>Am I getting better?</h2><ul class="plain-list">
+{{ number("How much you change my drafts", r.now.edited, r.before.edited, r.now.drafts, "drafts", "Lower is better.") }}
+{{ number("Alerts you found useful", r.now.useful, r.before.useful, r.now.alerts, "answers", "Higher is better. The goal is 70%.") }}
+{{ number("Things you had to correct", r.now.corrected, r.before.corrected, r.now.facts, "remembered things", "Lower is better.") }}</ul></section>
+{% if r.lowered %}<section><h2>Shown less often</h2><p>You kept dismissing these, so I moved them to “Less important”: {{ r.lowered|join(", ") }}. Mark one as useful to bring them back.</p></section>{% endif %}
+</div>
+{% endblock %}
