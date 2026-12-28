@@ -309,7 +309,8 @@ class Attention(DeskBase):
         self.user["timezone"] = noon
         with self.scope() as d:
             execute(self.conn, "UPDATE desk.commitments SET due_on = %s", (self.today(),))
-        with mock.patch.object(attention, "query", wraps=query) as q, mock.patch.object(push, "send", return_value=1) as send:
+        with mock.patch.object(attention, "query", wraps=query) as q, mock.patch.object(push, "send", return_value=1) as send, \
+                mock.patch.object(push, "devices", return_value=[{"id": 1}]):
             q.side_effect = lambda c, sql, p=(): [{"id": self.user["id"], "timezone": noon}] if "push_devices" in sql else query(c, sql, p)
             self.assertEqual((attention.nudge(self.conn, self.deps), attention.nudge(self.conn, self.deps)), (1, 0))
         self.assertNotIn("Private", json.dumps(send.call_args.args[3]))

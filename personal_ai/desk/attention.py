@@ -12,11 +12,13 @@ from datetime import date, datetime, timedelta, timezone
 from ..db import execute, query, query_one
 from ..web.services import ServiceError
 from ..web.today import zone
-from . import meetings, people, store
+from . import agenda, meetings, people, store
 
 KINDS = {"overdue": "Overdue promises", "due": "Promises due soon", "waiting": "What others owe you", "clash": "Busy days",
          "approval": "Messages to approve", "mention": "People and companies in your news", "review": "Things to confirm",
-         "quiet": "People you haven't spoken to", "birthday": "Birthdays", "pattern": "Objections that keep coming up"}
+         "quiet": "People you haven't spoken to", "birthday": "Birthdays", "pattern": "Objections that keep coming up",
+         "meeting": "Meetings to prepare for", "weekly": "Your weekly review", "cost": "AI budget"}
+SOON = timedelta(minutes=30)  # how long before a meeting to say so
 NEVER_QUIET = ("overdue",)  # only the person can silence these, never the learning
 
 
@@ -39,7 +41,7 @@ def headlines(conn, user_id) -> list[dict]:
             for r in rows for a in r["articles"] or [] if isinstance(a, dict) and a.get("title")]
 
 
-def find(d: store.Desk, stories: list[dict], today: date) -> list[dict]:
+def find(d: store.Desk, stories: list[dict], today: date, tz=timezone.utc, costs: list[dict] = ()) -> list[dict]:
     out: list[dict] = []
 
     def add(kind, about, title, why, source, url, label, urgent=False, space=None, **more):
@@ -113,6 +115,17 @@ def find(d: store.Desk, stories: list[dict], today: date) -> list[dict]:
         else:
             add("birthday", (c["id"], s["when"]), f"{c['full_name']}'s birthday is {day_name(s['when'], today)}",
                 "A short note would be nice.", "People", f"/desk/people/{c['id']}", "Open", space=c["space_id"])
+    for e in agenda.coming(d, tz, days=2):
+        if e["all_day"] or not (e["known"] or e["promises"]):
+            continue
+        with_ = " and ".join(c["full_name"] for c in e["known"][:2])
+        n = len(e["promises"])
+        add("meeting", (e["uid"], e["starts_at"]), f"{e['title']}, {day_name(e['day'], today)} at {e['time']}",
+            " ".join(filter(None, (f"You're meeting {with_}." if with_ else "",
+                                   f"{n} promise{'s are' if n > 1 else ' is'} still open between you." if n else ""))),
+            "Your calendar", "/desk/calendar", "Prepare", space=e["space_id"])
+    for c in costs:
+        add("cost", (c["key"],), c["title"], c["why"], "AI costs", "/admin/usage", "See costs", c["full"])
     return out
 
 
@@ -123,13 +136,22 @@ def sort(d: store.Desk, items: list[dict]) -> tuple[list[dict], list[dict]]:
     hidden = {r["key"] for r in rows if r["state"] == "dismissed" or r["state"] == "snoozed" and r["until"] and r["until"] > now}
     muted = {r["kind"] for r in rows if r["state"] == "muted"}
     recent = [r for r in rows if r["updated_at"] > now - timedelta(days=30)]
-    quiet = {k for k in KINDS if k not in NEVER_QUIET and sum(r["kind"] == k and r["state"] == "dismissed" for r in recent) >= 3
-             and not any(r["kind"] == k and r["state"] == "useful" for r in recent)}
+    quiet = _quiet(recent)
     kept = [{**i, "useful": any(r["key"] == i["key"] and r["state"] == "useful" for r in rows)} for i in items
             if i["key"] not in hidden and i["kind"] not in muted]
     order = list(KINDS)
     kept.sort(key=lambda i: (not i["urgent"], order.index(i["kind"])))
     return [i for i in kept if i["kind"] not in quiet], [i for i in kept if i["kind"] in quiet]
+
+
+def _quiet(recent: list[dict]) -> set[str]:
+    return {k for k in KINDS if k not in NEVER_QUIET and sum(r["kind"] == k and r["state"] == "dismissed" for r in recent) >= 3
+            and not any(r["kind"] == k and r["state"] == "useful" for r in recent)}
+
+
+def quiet_kinds(d: store.Desk) -> set[str]:
+    """The kinds the person keeps dismissing."""
+    return _quiet(query(d.conn, "SELECT kind, state FROM desk.signal_state WHERE updated_at > now() - interval '30 days'"))
 
 
 def respond(d: store.Desk, key: str, state: str) -> None:
@@ -153,31 +175,69 @@ def unmute(d: store.Desk, kind: str) -> None:
     execute(d.conn, "DELETE FROM desk.signal_state WHERE kind = %s AND state IN ('muted', 'dismissed')", (kind,))
 
 
+def weekly(today: date) -> list[dict]:
+    """On Mondays."""
+    return [{"kind": "weekly", "key": f"weekly:{today}", "title": "Your weekly review is ready", "why": "See what I learned, and keep, fix or forget it.",
+             "source": "Every Monday", "url": "/desk/review", "label": "Open", "urgent": False, "space": ""}] if today.weekday() == 0 else []
+
+
 def overview(conn, user: dict, work_name: str = "Work") -> tuple[list[dict], list[dict]]:
-    stories = headlines(conn, user["id"])
+    stories, costs, tz = headlines(conn, user["id"]), budgets(conn, user), zone(user)
     with store.scope(conn, user["id"], work_name=work_name) as d:
-        return sort(d, find(d, stories, datetime.now(timezone.utc).astimezone(zone(user)).date()))
+        today = datetime.now(timezone.utc).astimezone(tz).date()
+        return sort(d, find(d, stories, today, tz, costs) + weekly(today))
 
 
 def nudge(conn, deps) -> int:
-    """Once a day from 8 in the morning, people's own time: one notification if something is overdue or due today.
-    It gives a number only, so nothing private shows on a locked screen."""
-    from ..web import push
+    """My own alerts, for everyone with a device: a meeting that starts soon, what is due today (looked at once a day, when
+    the quiet hours end), and for admins the AI budget. They give times and numbers only, so nothing private shows on a
+    locked screen. `quiet.interrupt` decides whether each may go out."""
+    from ..web import push, quiet
     if not push.public_key(deps.settings.vapid_private_key):
         return 0
     told = 0
-    for u in query(conn, """SELECT DISTINCT u.id, u.timezone FROM core.users u JOIN core.push_devices p ON p.user_id = u.id
+    for u in query(conn, """SELECT DISTINCT u.id, u.timezone, u.role FROM core.users u JOIN core.push_devices p ON p.user_id = u.id
                             WHERE u.status = 'active'"""):
-        now = datetime.now(timezone.utc).astimezone(zone(u))
-        if not 8 <= now.hour < 20:
+        tz = zone(u)
+        now = datetime.now(timezone.utc).astimezone(tz)
+        if quiet.is_quiet(quiet.hours(conn, u["id"]), now.hour):
             continue
+        out = []
         with store.scope(conn, u["id"], work_name=deps.settings.work_space_name) as d:
+            off = muted(d)
+            if "meeting" not in off:
+                for e in agenda.starting(d, SOON):
+                    at = f"{e['starts_at'].astimezone(tz):%H:%M}"
+                    out.append((f"meeting:{e['uid']}:{e['starts_at'].isoformat()}",
+                                {"title": f"You have a meeting at {at}", "body": "Open me to see what I know about it.", "url": "/desk/calendar"}))
             first = query_one(conn, "INSERT INTO desk.nudges (user_id, day) VALUES (%s, %s) ON CONFLICT DO NOTHING RETURNING day",
                               (u["id"], now.date()))
-            urgent = [i for i in sort(d, find(d, [], now.date()))[0] if i["urgent"]] if first else []
+            n = len([i for i in sort(d, find(d, [], now.date()))[0] if i["urgent"]]) if first else 0
+            if n:
+                out.append((f"needs:{now.date()}", {"title": f"{n} thing{'s need' if n > 1 else ' needs'} you today",
+                                                    "body": "Open me to see what's due.", "url": "/desk"}))
         conn.commit()
-        if urgent:
-            n = len(urgent)
-            told += bool(push.send(conn, deps, u["id"], {"title": f"{n} thing{'s need' if n > 1 else ' needs'} you today",
-                                                         "body": "Open me to see what's due.", "url": "/desk"}))
+        if "cost" not in off:
+            out += [(f"cost:{c['key']}", {"title": c["title"], "body": "Open me to see where it went.", "url": "/admin/usage"}) for c in budgets(conn, u)]
+        for key, payload in out:
+            told += quiet.interrupt(conn, deps, u, key, payload)
     return told
+
+
+def budgets(conn, user: dict) -> list[dict]:
+    """For admins: each AI budget that is nearly or completely used this month."""
+    if user.get("role") != "admin":
+        return []
+    out = []
+    for b in query(conn, """SELECT b.agent, b.monthly_cap_usd AS cap, b.alert_pct AS pct, coalesce(sum(c.cost_usd), 0) AS spent, to_char(now(), 'YYYY-MM') AS month
+                            FROM core.budgets b LEFT JOIN core.cost_ledger c ON (b.agent = '*' OR c.agent = b.agent)
+                                 AND c.occurred_at >= date_trunc('month', now())
+                            WHERE b.monthly_cap_usd > 0 GROUP BY b.agent, b.monthly_cap_usd, b.alert_pct ORDER BY b.agent"""):
+        share = 100 * float(b["spent"]) / float(b["cap"])
+        if share >= b["pct"]:
+            full, what = share >= 100, "The AI budget" if b["agent"] == "*" else f"The AI budget for {b['agent']}"
+            out.append({"key": f"{b['month']}:{b['agent']}:{'full' if full else 'near'}", "full": full,
+                        "title": f"{what} is {'used up' if full else f'{int(share)}% used'}",
+                        "why": f"${float(b['spent']):.2f} of ${float(b['cap']):.2f} this month. "
+                               + ("AI work pauses until next month or until you raise it. Reminders carry on." if full else "At 100% AI work pauses.")})
+    return out

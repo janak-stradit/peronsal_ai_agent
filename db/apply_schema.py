@@ -55,6 +55,8 @@ try:
     print("desk schema, part two applied (people, meetings, thinking, book)")
     run_script(conn, "schema_desk_calendar.sql")
     print("desk schema, part three applied (calendars)")
+    run_script(conn, "schema_alerts.sql")
+    print("alerts schema applied (quiet hours, daily limit)")
     for extra, label in [("schema_triggers.sql", "updated_at triggers (PL/pgSQL)"),
                          ("schema_vector.sql", "pgvector embeddings")]:
         try:

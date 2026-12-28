@@ -170,6 +170,13 @@ def coming(d: Desk, tz, days: int = 7) -> list[dict]:
     return rows
 
 
+def starting(d: Desk, within: timedelta) -> list[dict]:
+    """Meetings with other people that start very soon."""
+    return query(d.conn, """SELECT uid, starts_at FROM desk.events WHERE NOT all_day AND people <> '[]'::jsonb
+                            AND starts_at > now() AND starts_at <= now() + %s * interval '1 minute' ORDER BY starts_at LIMIT 3""",
+                 (int(within.total_seconds() // 60),))
+
+
 def refresh_all(connect, deps) -> None:
     """From the scheduler: every active person's calendars that are due."""
     from contextlib import contextmanager

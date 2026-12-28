@@ -76,6 +76,8 @@ def run_due(connect: Callable, deps: Deps) -> int:
             tell_finished(conn, deps, final)
             from ..desk.attention import nudge
             nudge(conn, deps)
+            from ..web.quiet import tidy
+            tidy(conn)
             from ..desk.meetings import forget_transcripts
             forget_transcripts(conn)
         except Exception:  # a notification must never stop the schedule
