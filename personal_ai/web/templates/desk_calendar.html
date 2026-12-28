@@ -1,0 +1,19 @@
+{% extends "app_base.html" %}
+{% block title %}Calendar{% endblock %}
+{% set v = v or {} %}
+{% block content %}
+<div class="narrow">
+<div class="page-head"><div><h1>Coming up</h1><p>Your next seven days, with what I know about the people you're meeting. I can only read your calendar, never change it.</p></div></div>
+{% for day, events in rows|groupby("day") %}<section><h2>{{ day_name(day)|upfirst }}</h2><ul class="needs">{% for e in events %}<li class="need"><div class="need-text"><b>{{ e.time ~ " " if e.time else "" }}{{ e.title }}</b>{% if e.place %}<span>{{ e.place|truncate(120) }}</span>{% endif %}
+{% for c in e.known %}<span><a href="/desk/people/{{ c.id }}">{{ c.full_name }}</a>{% if c.title or c.company %}, {{ [c.title, c.company]|select|join(" at ") }}{% endif %}. {{ "Last contact " ~ day_name(c.last_on) ~ "." if c.last_on else "" }} {{ c.notes|truncate(160) }}</span>{% endfor %}
+{% for p in e.promises %}<span>{{ p.owed_by ~ " owes you" if p.owed_by else "You promised" }}: <a href="/desk/promises#p{{ p.id }}">{{ p.what }}</a></span>{% endfor %}
+<small>{{ space_names[e.space_id|string] }}{% if e.people %}. {{ e.people|length }} invited{% endif %}{% if e.all_day %}. All day{% endif %}</small></div></li>{% endfor %}</ul></section>{% else %}{% if calendars %}<p>Nothing in the next seven days.</p>{% endif %}{% endfor %}
+{% if calendars %}<section><h2>Calendars I read</h2><ul class="plain-list">{% for c in calendars %}<li><span><b>{{ c.name }}</b><br>{{ space_names[c.space_id|string] }}. {{ "Read " ~ c.read_at|dt if c.read_at else "Not read yet" }}{% if c.problem %}<br>{{ c.problem }}{% endif %}</span>
+<form method="post" action="/desk/calendar/{{ c.id }}/read" class="more-actions"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn-quiet">Read it now</button><button class="btn-quiet" formaction="/desk/calendar/{{ c.id }}/delete">Remove</button></form></li>{% endfor %}</ul></section>{% endif %}
+<details class="card fold" {% if not calendars or error %}open{% endif %}><summary>Add a calendar</summary><form method="post" action="/desk/calendar" class="card-body form"><input type="hidden" name="csrf" value="{{ csrf }}">
+<label class="field"><span>Name</span><input name="name" required maxlength="60" value="{{ v.name or 'My calendar' }}"></label>
+<label class="field"><span>Private link</span><input type="password" name="link" required maxlength="1000" autocomplete="off" aria-describedby="link-help"><small id="link-help">Treat this link like a password. I store it, never show it again, and read the calendar every half hour.</small></label>
+{% include "_space_field.html" %}<div><button class="btn-main">Add and read it</button></div>
+<p><b>Google:</b> on a computer, open Calendar settings, choose your calendar, and copy “Secret address in iCal format”.</p><p><b>Outlook:</b> open Settings, Calendar, Shared calendars. Publish the calendar with all details and copy the ICS link.</p></form></details>
+</div>
+{% endblock %}

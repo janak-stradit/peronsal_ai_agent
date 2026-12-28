@@ -13,7 +13,7 @@ from ..web import accounts as acc
 from ..web.runtime import client, tx
 from ..web.services import ServiceError
 from ..web.today import zone
-from . import ai, attention, book, meetings, people, store, thinking
+from . import agenda, ai, attention, book, meetings, people, store, thinking
 
 MAX_FILE = 5_000_000
 
@@ -21,11 +21,11 @@ MAX_FILE = 5_000_000
 def register(app: FastAPI, h: SimpleNamespace) -> None:
     settings = app.state.settings
 
-    def page(request: Request, name: str, build, code: int = 200, **more):
+    def page(request: Request, name: str, build, code: int = 200, coming: bool = False, **more):
         with tx(request) as conn:
             _, user = h.require_user(request, conn)
             with store.scope(conn, user["id"], work_name=settings.work_space_name) as d:
-                data = {**build(d), "spaces": list(d.spaces.values()), "space_names": {k: s["name"] for k, s in d.spaces.items()}}
+                data = {**build(d), **({"rows": agenda.coming(d, zone(user))} if coming else {}), "spaces": list(d.spaces.values()), "space_names": {k: s["name"] for k, s in d.spaces.items()}}
         today = datetime.now(timezone.utc).astimezone(zone(user)).date()
         return h.render(request, name, code, user=user, this_day=today, day_name=lambda x: attention.day_name(x, today),
                         ai_works=store.router_ok(settings), **data, **more)
@@ -66,6 +66,45 @@ def register(app: FastAPI, h: SimpleNamespace) -> None:
         if len(raw) > MAX_FILE:
             raise ServiceError(413, "That file is too big. Keep it under 5 MB.")
         return upload.filename, raw
+
+    # ---- calendar
+
+    def calendar_page(request: Request, code=200, **more):
+        return page(request, "desk_calendar.html", lambda d: {"calendars": agenda.calendars(d)}, code, coming=True, **more)
+
+    async def read_now(request: Request, calendar_id) -> None:
+        def go():
+            with tx(request) as conn:
+                _, user = h.require_user(request, conn)
+            agenda.refresh(lambda: tx(request), user, app.state.deps, calendar_id)
+        await run_in_threadpool(go)
+
+    @app.get("/desk/calendar", response_class=HTMLResponse, include_in_schema=False)
+    def calendar(request: Request):
+        return calendar_page(request)
+
+    @app.post("/desk/calendar", include_in_schema=False)
+    async def calendar_add(request: Request):
+        f, made = await h.read_form(request), {}
+        try:
+            done = change(request, lambda d: made.update(agenda.add(d, f.get("space"), f.get("name", ""), f.get("link", ""))),
+                          "/desk/calendar", "calendar_added", "calendar_read")
+        except ServiceError as e:
+            f.pop("link", None)
+            return calendar_page(request, e.status, v=f, error=e.message)
+        await read_now(request, made["id"])
+        return done
+
+    @app.post("/desk/calendar/{calendar_id}/{what}", include_in_schema=False)
+    async def calendar_action(request: Request, calendar_id: str, what: str):
+        await h.read_form(request)
+        if what == "delete":
+            return change(request, lambda d: agenda.delete(d, calendar_id), "/desk/calendar", "calendar_deleted", "section_deleted")
+        if what == "read":
+            store._id(calendar_id)
+            await read_now(request, calendar_id)
+            return h.redirect("/desk/calendar")
+        raise ServiceError(404, "I don't know how to do that.")
 
     # ---- people
 

@@ -95,6 +95,17 @@ def run_due(connect: Callable, deps: Deps) -> int:
         conn.close()
 
 
+def read_calendars(connect: Callable, deps: Deps) -> None:
+    from ..desk.agenda import refresh_all
+    conn = connect()
+    try:
+        stopped = ops.is_stopped(conn)
+    finally:
+        conn.close()
+    if not stopped:
+        refresh_all(connect, deps)
+
+
 class Scheduler:
     def __init__(self, connect: Callable, deps: Deps, poll_seconds: int = POLL_SECONDS):
         self.connect, self.deps, self.poll = connect, deps, poll_seconds
@@ -126,6 +137,7 @@ class Scheduler:
                 n = run_due(self.connect, self.deps)
                 if n:
                     log.info("ran %s scheduled section(s)", n)
+                read_calendars(self.connect, self.deps)
             except Exception:
                 log.exception("scheduler pass failed")
             self._stop.wait(self.poll)

@@ -78,6 +78,7 @@ MESSAGES = {
     "routine_resumed": "Switched on again.",
     "two_step_off": "Two-step sign-in is off.",
     "desk_saved": "Saved.",
+    "calendar_read": "Added. If I had trouble reading it, the reason is below.",
     "meeting_read": "I've read all of it. Keep what's right and drop the rest.",
     "chapter_drafted": "I wrote a new version. Yours is still in the list of versions.",
     "chapter_approved": "Approved.",

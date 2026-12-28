@@ -53,6 +53,8 @@ try:
     print("desk schema applied (spaces, memory, promises, messages, separated by row-level security)")
     run_script(conn, "schema_desk_more.sql")
     print("desk schema, part two applied (people, meetings, thinking, book)")
+    run_script(conn, "schema_desk_calendar.sql")
+    print("desk schema, part three applied (calendars)")
     for extra, label in [("schema_triggers.sql", "updated_at triggers (PL/pgSQL)"),
                          ("schema_vector.sql", "pgvector embeddings")]:
         try:
