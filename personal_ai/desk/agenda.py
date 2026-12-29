@@ -1,4 +1,4 @@
-"""The person's calendar, read-only, from the private link that Google, Outlook and iCloud offer. No account is connected.
+"""The person's calendar, read-only: from the private link that Google, Outlook and iCloud offer, or through google.py.
 
 It shows what is coming up, with what the desk already knows about the people in each meeting.
 """
@@ -94,11 +94,11 @@ def add(d: Desk, space_id, name: str, link: str) -> dict:
 
 def calendars(d: Desk) -> list[dict]:
     """Without the links: they are never shown again."""
-    return query(d.conn, "SELECT id, space_id, name, read_at, problem FROM desk.calendars ORDER BY created_at")
+    return query(d.conn, "SELECT id, space_id, name, read_at, problem, google_id FROM desk.calendars ORDER BY created_at")
 
 
 def delete(d: Desk, calendar_id) -> None:
-    _one(query_one(d.conn, "DELETE FROM desk.calendars WHERE id = %s RETURNING id", (_id(calendar_id),)))
+    _one(query_one(d.conn, "DELETE FROM desk.calendars WHERE id = %s AND google_id IS NULL RETURNING id", (_id(calendar_id),)))
 
 
 def keep(d: Desk, calendar_id, events: list[dict] | None, problem: str = "") -> None:
@@ -119,15 +119,20 @@ def keep(d: Desk, calendar_id, events: list[dict] | None, problem: str = "") -> 
 
 def refresh(db, user: dict, deps, only=None) -> None:
     """Read the person's calendars that are due. db() opens a short transaction; none is held while downloading."""
+    from . import google
     with db() as conn:
         with store.scope(conn, user["id"], work_name=deps.settings.work_space_name) as d:
-            due = query(d.conn, "SELECT id, link FROM desk.calendars WHERE %s::uuid = id OR %s::uuid IS NULL AND (tried_at IS NULL OR tried_at < %s)",
+            due = query(d.conn, """SELECT c.id, c.link, g.secret AS google FROM desk.calendars c LEFT JOIN desk.google g ON g.id = c.google_id
+                                   WHERE %s::uuid = c.id OR %s::uuid IS NULL AND (c.tried_at IS NULL OR c.tried_at < %s)""",
                         (only, only, datetime.now(timezone.utc) - EVERY))
     get = deps.extra.get("calendar", download)
     for c in due:
         now, events, problem = datetime.now(timezone.utc), None, ""
         try:
-            events = read(get(c["link"]), now - BACK, now + AHEAD, zone(user))
+            if c["google"]:
+                events = google.read_events(deps.settings, c["google"], now - BACK, now + AHEAD, zone(user))
+            else:
+                events = read(get(c["link"]), now - BACK, now + AHEAD, zone(user))
         except ServiceError as e:
             problem = e.message
         except Exception as e:  # never log the message: it could hold the link

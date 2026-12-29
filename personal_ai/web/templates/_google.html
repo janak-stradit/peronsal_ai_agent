@@ -1,0 +1,7 @@
+{# The Connect Google button, and the accounts that are connected. Used on Mail and Calendar. #}
+{% if google_ready %}<section class="card google"><div class="card-body"><h2>{{ "Google" if google else "Connect Google" }}</h2>
+{% if google %}<ul class="plain-list">{% for g in google %}<li><span><b>{{ g.email }}</b><br>{{ space_names[g.space_id|string] }}. I can see {{ ["your mail" if g.mail, "your calendar" if g.calendar]|select|join(" and ") or "nothing yet" }}.</span>
+<form method="post" action="/desk/google/{{ g.id }}/delete"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn-quiet" aria-label="Disconnect {{ g.email }}">Disconnect</button></form></li>{% endfor %}</ul>
+{% else %}<p>One button for your mail and calendar. You choose your account and press Allow at Google. I can only look: who wrote, the subject and the date, and your events. I never see the text of a mail, and none of it goes to the AI.</p>{% endif %}
+<form method="post" action="/desk/google" class="form"><input type="hidden" name="csrf" value="{{ csrf }}">{% if spaces|length > 1 %}{% include "_space_field.html" %}{% else %}<input type="hidden" name="space" value="{{ spaces[0].id }}">{% endif %}
+<div><button class="{{ 'btn-line' if google else 'btn-main' }}">{{ "Connect again or add another" if google else "Connect Google" }}</button></div></form></div></section>{% endif %}

@@ -130,7 +130,7 @@ def connect(db, user: dict, deps, space_id, address: str, password: str) -> None
     with db() as conn:
         with store.scope(conn, user["id"], work_name=deps.settings.work_space_name) as d:
             box = query_one(d.conn, """INSERT INTO desk.mailboxes (space_id, email, secret) VALUES (%s, %s, %s)
-                                       ON CONFLICT (space_id, email) DO UPDATE SET secret = EXCLUDED.secret, refused = false RETURNING id""",
+                                       ON CONFLICT (space_id, email) DO UPDATE SET secret = EXCLUDED.secret, google_id = NULL, refused = false RETURNING id""",
                             (d.space(space_id)["id"], address, lock.encrypt(password.encode()).decode()))
             keep(d, box["id"], rows)
 
@@ -153,17 +153,18 @@ def keep(d: Desk, box_id, rows: list[dict] | None, problem: str = "", refused: b
 
 def refresh(db, user: dict, deps, only=None) -> None:
     """Read the person's inboxes that are due, or the one they asked for."""
+    from . import google
     if not ready(deps.settings):
         return
     with db() as conn:
         with store.scope(conn, user["id"], work_name=deps.settings.work_space_name) as d:
-            due = query(d.conn, """SELECT id, email, secret FROM desk.mailboxes WHERE %s::uuid = id
-                                   OR %s::uuid IS NULL AND NOT refused AND (tried_at IS NULL OR tried_at < %s)""",
+            due = query(d.conn, """SELECT b.id, b.email, b.secret, g.secret AS google FROM desk.mailboxes b LEFT JOIN desk.google g ON g.id = b.google_id
+                                   WHERE %s::uuid = b.id OR %s::uuid IS NULL AND NOT b.refused AND (b.tried_at IS NULL OR b.tried_at < %s)""",
                         (only, only, datetime.now(timezone.utc) - EVERY))
     for box in due:
         rows, problem, refused = None, "", False
         try:
-            rows = read(deps.extra.get("mail", download)(box["email"], _lock(deps.settings).decrypt(box["secret"].encode()).decode()))
+            rows = google.read_mail(deps.settings, box["google"]) if box["google"] else read(deps.extra.get("mail", download)(box["email"], _lock(deps.settings).decrypt(box["secret"].encode()).decode()))
         except InvalidToken:
             problem, refused = "I can't open the saved password any more. Connect this inbox again.", True
         except ServiceError as e:
@@ -178,7 +179,7 @@ def refresh(db, user: dict, deps, only=None) -> None:
 
 def mailboxes(d: Desk) -> list[dict]:
     """Without the passwords: they are never shown again."""
-    return query(d.conn, "SELECT id, space_id, email, read_at, problem, refused FROM desk.mailboxes ORDER BY created_at")
+    return query(d.conn, "SELECT id, space_id, email, read_at, problem, refused, google_id FROM desk.mailboxes ORDER BY created_at")
 
 
 def newest(d: Desk) -> list[dict]:
@@ -192,4 +193,4 @@ def newest(d: Desk) -> list[dict]:
 
 def delete(d: Desk, box_id) -> None:
     """The password and the list go with it."""
-    _one(query_one(d.conn, "DELETE FROM desk.mailboxes WHERE id = %s RETURNING id", (_id(box_id),)))
+    _one(query_one(d.conn, "DELETE FROM desk.mailboxes WHERE id = %s AND google_id IS NULL RETURNING id", (_id(box_id),)))

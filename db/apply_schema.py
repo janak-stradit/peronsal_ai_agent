@@ -63,6 +63,8 @@ try:
     print("skills schema applied (what people taught the assistant)")
     run_script(conn, "schema_desk_mail.sql")
     print("desk schema, part four applied (mail)")
+    run_script(conn, "schema_desk_google.sql")
+    print("desk schema, part five applied (Google)")
     for extra, label in [("schema_triggers.sql", "updated_at triggers (PL/pgSQL)"),
                          ("schema_vector.sql", "pgvector embeddings")]:
         try:

@@ -78,6 +78,8 @@ MESSAGES = {
     "routine_resumed": "Switched on again.",
     "two_step_off": "Two-step sign-in is off.",
     "desk_saved": "Saved.",
+    "google_connected": "Google is connected. I can look, never change anything.",
+    "google_disconnected": "Disconnected. I deleted what I read and told Google.",
     "skill_forgotten": "Forgotten.",
     "mail_connected": "Connected. I can read it, never change it.",
     "mail_disconnected": "Disconnected. I deleted the password and the list.",
@@ -593,6 +595,7 @@ def create_app(settings: Settings | None = None, *, connect_fn=None, send_mail_f
 
 
 ACTION_LABELS = {
+    "google_connected": "Connected Google", "google_disconnected": "Disconnected Google",
     "skill_added": "Taught a skill", "skill_changed": "Changed a skill", "skill_deleted": "Deleted a skill",
     "mail_connected": "Connected an inbox", "mail_disconnected": "Disconnected an inbox",
     "voice_learned": "Taught the assistant their voice", "voice_forgotten": "Deleted their voice",
