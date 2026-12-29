@@ -5,6 +5,7 @@
   var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   var state = 'ready', typing = false, talking = false, muted = false;
   var history = [], pending = null, undo = null, jobs = [], waiting = [];
+  var history_ = window.history;   // `history` is the conversation here
   var turn = 0, rec = null, quiet = 0, live = null, request = null;
   // Only the person's voice, when they taught it (see my-voice.js). Otherwise listening works as it always did.
   var picky = body.hasAttribute('data-only-me') && window.Ears && Ears.can, ears = false, ownTrack = true, ignored = 0, check = 0, calls = 0, excuse = '';
@@ -261,6 +262,11 @@
   (function () {
     var saved = ''; try { saved = localStorage.getItem(KEY); } catch (e) {}
     speakIn(saved || (navigator.language || 'en').slice(0, 2).toLowerCase());
+  })();
+  (function () {  // from the Skills page: the start of a request, for the person to finish and send
+    var ask = new URLSearchParams(location.search).get('ask');
+    if (!ask) return;
+    history_.replaceState(null, '', '/talk'); type(true); $('words').value = ask.slice(0, 300); $('words').focus();
   })();
   $('start').addEventListener('click', start);
   $('end').addEventListener('click', function () { stop('ready', 'Talk to you soon', 'Everything you agreed to is on your Routines page.'); $('start').focus(); });

@@ -166,3 +166,5 @@ textarea.page { font-size: 18px; line-height: 1.6; }
 meter::-webkit-meter-optimum-value { background: #0B6158; } meter::-moz-meter-bar { background: #0B6158; }
 .big-number { flex: none; font-size: 26px; }
 .mv-line { font-size: 26px; line-height: 1.35; font-weight: 600; text-wrap: balance; } #mvLevel { width: 100%; height: 14px; }
+.skills li span { display: block; color: #46636B; font-size: 15px; margin-top: 2px; }
+@media (max-width: 600px) { .plain-list.skills li { justify-content: flex-start; } .plain-list.skills li > :first-child { flex-basis: 100%; } }

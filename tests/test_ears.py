@@ -62,7 +62,8 @@ class Pages(WebTestBase):
         fake = self.app.state.ears = mock.Mock(ready=True)
         fake.learn.return_value, fake.who.return_value = b"\0" * 16, "other"
         self.assertEqual(self.client.post("/api/talk/who", **self.sounds(1)).status_code, 303)
-        self.login_html(self.make_user()["email"])
+        user = self.make_user()
+        self.login_html(user["email"])
         self.assertNotIn("data-only-me", self.client.get("/talk").text)
         self.assertEqual(self.client.post("/api/talk/who", **self.sounds(1)).status_code, 404)      # not taught yet
         self.assertEqual(self.client.post("/my-voice/learn", **self.sounds(3, token=False)).status_code, 400)
@@ -76,7 +77,7 @@ class Pages(WebTestBase):
         self.assertNotIn("data-only-me", self.client.get("/talk").text)                              # falls back to plain listening
         self.assertEqual(self.client.get("/my-voice").status_code, 404)
         self.assertEqual(self.post("/my-voice/forget").status_code, 303)
-        self.assertIsNone(query_one(self.conn, "SELECT 1 AS x FROM core.voice_prints LIMIT 1"))
+        self.assertIsNone(query_one(self.conn, "SELECT 1 AS x FROM core.voice_prints WHERE user_id = %s", (user["id"],)))
 
     def test_each_person_has_their_own(self):
         fake = self.app.state.ears = mock.Mock(ready=True)

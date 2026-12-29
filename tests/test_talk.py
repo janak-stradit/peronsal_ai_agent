@@ -12,7 +12,7 @@ from personal_ai.web import talk
 from tests.test_sections import NEWS_JSON, FakeLLM, SectionsTestBase
 
 
-def use(name, **args):
+def use(name, /, **args):
     return NS(type="tool_use", id=f"t_{name}", name=name, input=args)
 
 

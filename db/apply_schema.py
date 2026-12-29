@@ -59,6 +59,8 @@ try:
     print("alerts schema applied (quiet hours, daily limit)")
     run_script(conn, "schema_voice.sql")
     print("voice schema applied (whose voice to listen to)")
+    run_script(conn, "schema_skills.sql")
+    print("skills schema applied (what people taught the assistant)")
     for extra, label in [("schema_triggers.sql", "updated_at triggers (PL/pgSQL)"),
                          ("schema_vector.sql", "pgvector embeddings")]:
         try:
