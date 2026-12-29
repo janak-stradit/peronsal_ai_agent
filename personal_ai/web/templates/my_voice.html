@@ -1,5 +1,5 @@
 {% extends "app_base.html" %}
-{% from "_assistant.html" import face %}
+{% from "_assistant.html" import face with context %}
 {% block title %}Only my voice{% endblock %}
 {% block content %}
 <div class="narrow my-voice" id="myVoice" data-known="{{ 'yes' if known else 'no' }}">

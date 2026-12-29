@@ -1,6 +1,7 @@
 {% extends "app_base.html" %}
 {% from "_icons.html" import icon %}
 {% block title %}Account{% endblock %}
+{% macro peg(kind, name, id, label, when, on) %}<label class="peg"><input type="{{ kind }}" name="{{ name }}" value="{{ id if kind == "radio" else "on" }}"{{ " checked" if on }}><span class="face giant" style="width:112px" aria-hidden="true"><img src="/static/giant/{{ id ~ "/" if id }}rest.webp" alt="" width="520" height="520" loading="lazy">{% include "_giant_face.svg" %}</span><b>{{ label }}</b>{% if when %}<small>{{ when }}</small>{% endif %}</label>{% endmacro %}
 {% block content %}
 <div class="page-head"><div><h1>Your account</h1><p>Your details, password and signed-in devices.</p></div></div>
 <div class="grid grid-2">
@@ -32,6 +33,19 @@
     <label class="field"><span>Name</span><input name="helper_name" value="{{ helper_name(user) }}" maxlength="24" autocomplete="off"><small>Leave it empty to go back to {{ helper_name({}) }}.</small></label></div>
   <div class="card-foot"><button class="btn primary">Save my name</button></div>
 </form>
+{% if clothes.jobs or clothes.festivals %}<form method="post" action="/account/clothes" class="card" id="clothes">
+  <div class="card-head"><div><h2>My clothes</h2><p>Choose what I wear. Only you see it.</p></div></div>
+  <div class="card-body form"><input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if clothes.jobs %}<fieldset class="wardrobe"><legend>Every day</legend>
+      {{ peg("radio", "outfit", "", "Just my scarf", "", not user.outfit) }}
+      {% for j in clothes.jobs %}{{ peg("radio", "outfit", j.id, j.name, "", user.outfit == j.id) }}{% endfor %}
+    </fieldset>{% endif %}
+    {% if clothes.festivals %}<fieldset class="wardrobe"><legend>Dress up for</legend>
+      {% for f in clothes.festivals %}{{ peg("checkbox", "festival_" ~ f.id, f.id, f.name, f.when, f.on) }}{% endfor %}
+    </fieldset>{% endif %}
+  </div>
+  <div class="card-foot"><button class="btn primary">Save my clothes</button></div>
+</form>{% endif %}
 <div class="card"><div class="card-head"><div><h2>Two-step sign-in</h2><p>A code from your phone as well as your password.</p></div><a class="btn sm" href="/account/two-step">Set up</a></div><div class="card-body"></div></div>
 {% if own_ears() %}<div class="card"><div class="card-head"><div><h2>Only my voice</h2><p>When we talk, I ignore other people and the television.</p></div><a class="btn sm" href="/my-voice">Set up</a></div><div class="card-body"></div></div>{% endif %}
 {% if push_key() %}<div class="card"><div class="card-head"><div><h2>Notifications</h2><p>A short message on this device when a routine finishes.</p></div><a class="btn sm" href="/notifications">Set up</a></div><div class="card-body"></div></div>{% endif %}

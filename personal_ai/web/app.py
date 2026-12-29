@@ -30,7 +30,7 @@ from . import services as svc
 from .api import router as api_router
 from .sections_api import router as sections_api_router
 from . import sections_web
-from . import ears, helper, push, skills, talk, today, twostep, voice
+from . import ears, clothes, helper, push, skills, talk, today, twostep, voice
 from ..desk import attention
 from ..desk import web as desk_web
 from ..sections.service import Deps, list_sections
@@ -84,6 +84,7 @@ MESSAGES = {
     "mail_connected": "Connected. I can read it, never change it.",
     "mail_disconnected": "Disconnected. I deleted the password and the list.",
     "helper_named": "Got it. That's my name now.",
+    "clothes_chosen": "Thank you. I'll wear what you picked.",
     "calendar_read": "Added. If I had trouble reading it, the reason is below.",
     "meeting_read": "I've read all of it. Keep what's right and drop the rest.",
     "chapter_drafted": "I wrote a new version. Yours is still in the list of versions.",
@@ -160,6 +161,8 @@ def create_app(settings: Settings | None = None, *, connect_fn=None, send_mail_f
     templates.env.filters["upfirst"] = lambda t: t[:1].upper() + t[1:]
     templates.env.filters["dt"] = fmt_dt
     templates.env.globals["helper_name"] = helper.name_of
+    templates.env.globals["giant_in"] = clothes.folder
+    templates.env.globals["wish"] = clothes.wish
     templates.env.filters["initials"] = _initials
     templates.env.filters["action_label"] = _action_label
     templates.env.filters["device"] = _device
@@ -407,7 +410,7 @@ def create_app(settings: Settings | None = None, *, connect_fn=None, send_mail_f
     def account_page(request: Request, conn, session, user, status=200, error=None):
         return render(request, "account.html", status, user=user, sessions=acc.list_sessions(conn, user["id"]),
                       recent=acc.list_activity(conn, user_id=str(user["id"]), limit=10),
-                      this_session=session["id"], timezones=TIMEZONES, error=error)
+                      this_session=session["id"], timezones=TIMEZONES, error=error, clothes=clothes.choices(user))
 
     @app.get("/account", response_class=HTMLResponse, include_in_schema=False)
     def account(request: Request):
@@ -439,6 +442,20 @@ def create_app(settings: Settings | None = None, *, connect_fn=None, send_mail_f
             execute(conn, "UPDATE core.users SET helper_name = %s WHERE id = %s", (name, user["id"]))
             acc.log_activity(conn, "helper_named", user=user, client=client(request))
         return redirect("/account?msg=helper_named")
+
+    @app.post("/account/clothes", include_in_schema=False)
+    async def account_clothes(request: Request):
+        form = await read_form(request)
+        with tx(request) as conn:
+            session, user = require_user(request, conn)
+            try:
+                outfit, festivals = clothes.clean(form.get("outfit"), [f for f in clothes.FESTIVALS if form.get(f"festival_{f}")],
+                                                  user["festivals"])
+            except ServiceError as e:
+                return account_page(request, conn, session, user, e.status, e.message)
+            execute(conn, "UPDATE core.users SET outfit = %s, festivals = %s::text[] WHERE id = %s", (outfit, festivals, user["id"]))
+            acc.log_activity(conn, "clothes_chosen", user=user, client=client(request))
+        return redirect("/account?msg=clothes_chosen#clothes")
 
     @app.post("/account/password", include_in_schema=False)
     async def account_password(request: Request):
@@ -611,7 +628,7 @@ def create_app(settings: Settings | None = None, *, connect_fn=None, send_mail_f
 
 ACTION_LABELS = {
     "google_connected": "Connected Google", "google_disconnected": "Disconnected Google",
-    "helper_named": "Named the assistant",
+    "helper_named": "Named the assistant", "clothes_chosen": "Chose the assistant's clothes",
     "skill_added": "Taught a skill", "skill_changed": "Changed a skill", "skill_deleted": "Deleted a skill",
     "mail_connected": "Connected an inbox", "mail_disconnected": "Disconnected an inbox",
     "voice_learned": "Taught the assistant their voice", "voice_forgotten": "Deleted their voice",

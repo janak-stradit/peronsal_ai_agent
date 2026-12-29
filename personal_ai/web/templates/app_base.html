@@ -24,7 +24,7 @@
   <script src="/static/app.js" defer></script>{% if push_key() %}
   <script src="/static/push.js" defer></script>{% endif %}
 </head>
-<body data-helper="{{ helper_name(user) }}" data-person="{{ (user.full_name or "").split()|first or "" }}"{% if own_voice() %} data-own-voice{% endif %} class="app"{% if (today and today.running) or running %} data-running="1"{% endif %}{% if push_key() %} data-push-key="{{ push_key() }}" data-user="{{ user.id }}" data-csrf="{{ csrf }}"{% endif %}>
+<body{% if wish(user) %} data-wish="{{ wish(user) }}"{% endif %} data-helper="{{ helper_name(user) }}" data-person="{{ (user.full_name or "").split()|first or "" }}"{% if own_voice() %} data-own-voice{% endif %} class="app"{% if (today and today.running) or running %} data-running="1"{% endif %}{% if push_key() %} data-push-key="{{ push_key() }}" data-user="{{ user.id }}" data-csrf="{{ csrf }}"{% endif %}>
 <header class="app-head">
   <a class="app-name" href="/dashboard">Personal AI</a>
   <nav class="app-nav" aria-label="Main">{{ nav_links() }}</nav>

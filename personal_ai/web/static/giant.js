@@ -9,18 +9,19 @@
     sorry: [['', "I'm sorry about that."], ['', "Let's try again."]],
     sleep: [['awake', "Oh! I'm awake."], ['awake', 'Five more minutes?']]
   };
-  function load(src) { var i = new Image(); i.src = '/static/giant/' + src + '.webp'; return i; }
+  if (body.dataset.wish) LINES.happy.unshift(['wave', body.dataset.wish]);
+  function load(like, pose) { var i = new Image(); i.src = like.replace(/[\w-]+\.webp$/, pose + '.webp'); return i; }   // in the same clothes
 
   function setUp(el) {
     var g = { el: el, img: el.querySelector('img'), mood: el.dataset.mood, n: 0, timers: [] };
     all.push(g);
-    if (el.closest('button')) return;                  // in Talk the whole picture is a button already
+    if (el.closest('button, label')) return;                  // in Talk the whole picture is a button already
     var tap = document.createElement('button'), bubble = document.createElement('span'), held = null, was = false;
     tap.type = 'button'; tap.className = 'giant-tap'; tap.setAttribute('aria-label', 'Say hi to ' + (name || 'your helper'));
     bubble.className = 'giant-says'; bubble.setAttribute('role', 'status');
     el.removeAttribute('aria-hidden'); el.append(tap, bubble);
     var still = g.img.src, waves = null;
-    if (g.mood === 'happy') addEventListener('load', function () { waves = [load('wave'), load('wave2')]; });
+    if (g.mood === 'happy') addEventListener('load', function () { waves = [load(still, 'wave'), load(still, 'wave2')]; });
 
     function rest() { g.timers.forEach(clearTimeout); g.timers = []; g.img.src = still; el.classList.remove('glad', 'awake', 'squish', 'held'); bubble.textContent = ''; }
     function later(ms, f) { g.timers.push(setTimeout(f, ms)); }

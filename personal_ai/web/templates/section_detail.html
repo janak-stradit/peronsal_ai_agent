@@ -5,7 +5,7 @@
 {% from "_events.html" import event_cards %}
 {% from "_prospect.html" import prospect_cards %}
 {% from "_pitch.html" import pitch_cards %}
-{% from "_assistant.html" import face %}
+{% from "_assistant.html" import face with context %}
 {% block title %}{{ section.title }}{% endblock %}
 {% block content %}
 {% macro post(action, label, cls="btn", off=false) %}<form method="post" action="/sections/{{ section.id }}/{{ action }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="{{ cls }}" {% if off %}disabled{% endif %}>{{ label }}</button></form>{% endmacro %}

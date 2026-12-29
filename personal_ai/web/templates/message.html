@@ -1,5 +1,5 @@
 {% extends "app_base.html" if user else "auth_base.html" %}
-{% from "_assistant.html" import face %}
+{% from "_assistant.html" import face with context %}
 {% block title %}{{ title }}{% endblock %}
 {% block content %}
 {% set failed = (status_code is defined and status_code >= 400) or title.startswith('Error') or 'not valid' in title or 'expired' in title or 'wrong' in title %}
