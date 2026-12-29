@@ -79,6 +79,8 @@ MESSAGES = {
     "two_step_off": "Two-step sign-in is off.",
     "desk_saved": "Saved.",
     "skill_forgotten": "Forgotten.",
+    "mail_connected": "Connected. I can read it, never change it.",
+    "mail_disconnected": "Disconnected. I deleted the password and the list.",
     "calendar_read": "Added. If I had trouble reading it, the reason is below.",
     "meeting_read": "I've read all of it. Keep what's right and drop the rest.",
     "chapter_drafted": "I wrote a new version. Yours is still in the list of versions.",
@@ -592,6 +594,7 @@ def create_app(settings: Settings | None = None, *, connect_fn=None, send_mail_f
 
 ACTION_LABELS = {
     "skill_added": "Taught a skill", "skill_changed": "Changed a skill", "skill_deleted": "Deleted a skill",
+    "mail_connected": "Connected an inbox", "mail_disconnected": "Disconnected an inbox",
     "voice_learned": "Taught the assistant their voice", "voice_forgotten": "Deleted their voice",
     "two_step_on": "Turned on two-step sign-in", "two_step_off": "Turned off two-step sign-in",
     "memory_added": "Saved something to remember", "memory_forgotten": "Deleted something remembered",

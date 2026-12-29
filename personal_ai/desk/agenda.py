@@ -178,8 +178,10 @@ def starting(d: Desk, within: timedelta) -> list[dict]:
 
 
 def refresh_all(connect, deps) -> None:
-    """From the scheduler: every active person's calendars that are due."""
+    """From the scheduler: every active person's calendars and inboxes that are due."""
     from contextlib import contextmanager
+
+    from . import mail
 
     @contextmanager
     def db():
@@ -195,9 +197,10 @@ def refresh_all(connect, deps) -> None:
     with db() as conn:
         users = query(conn, "SELECT id, timezone FROM core.users WHERE status = 'active'")
     for u in users:
-        try:
-            refresh(db, u, deps)
-        except Exception as e:
-            log.warning("calendars of one person not read (%s)", type(e).__name__)
+        for what, work in (("calendars", refresh), ("mail", mail.refresh)):
+            try:
+                work(db, u, deps)
+            except Exception as e:
+                log.warning("%s of one person not read (%s)", what, type(e).__name__)
 
 

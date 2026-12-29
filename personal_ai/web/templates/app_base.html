@@ -39,7 +39,7 @@
 {% endif %}
 {% if path.startswith('/desk') %}
 <nav class="admin-nav" aria-label="Desk">
-  {% for href, label in [('/desk', 'Needs you'), ('/desk/promises', 'Promises'), ('/desk/messages', 'Messages'), ('/desk/calendar', 'Calendar'), ('/desk/people', 'People'), ('/desk/meetings', 'Meetings'), ('/desk/think', 'Think'), ('/desk/book', 'Book'), ('/desk/memory', 'What I know'), ('/desk/spaces', 'Spaces'), ('/desk/status', 'Status')] %}
+  {% for href, label in [('/desk', 'Needs you'), ('/desk/promises', 'Promises'), ('/desk/messages', 'Messages'), ('/desk/calendar', 'Calendar'), ('/desk/mail', 'Mail'), ('/desk/people', 'People'), ('/desk/meetings', 'Meetings'), ('/desk/think', 'Think'), ('/desk/book', 'Book'), ('/desk/memory', 'What I know'), ('/desk/spaces', 'Spaces'), ('/desk/status', 'Status')] %}
   <a href="{{ href }}" {% if path == href or (href != '/desk' and path.startswith(href)) %}aria-current="page"{% endif %}>{{ label }}</a>
   {% endfor %}
 </nav>

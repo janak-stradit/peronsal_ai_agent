@@ -83,6 +83,7 @@ class Settings:
     work_space_name: str = "Work"                # what a new person's work space is called
     voice_name: str = "en_US-kristin-medium"     # the assistant's voice, see web/voice.py
     voice_warm_up: bool = False                  # load it when the server starts
+    mail_key: str = ""                           # locks the saved mail passwords; make one with: python -m personal_ai.cli mail-key
     vapid_private_key: str = ""                  # notifications; make one with: python -m personal_ai.cli push-key
     scheduler_enabled: bool = True               # run due sections inside the web server
 
@@ -153,6 +154,7 @@ def load_settings() -> Settings:
         work_space_name=e("WORK_SPACE_NAME", "Work"),
         voice_name=e("VOICE_NAME") or "en_US-kristin-medium",
         voice_warm_up=_bool(e("VOICE_WARM_UP"), True),
+        mail_key=e("MAIL_KEY", ""),
         vapid_private_key=e("VAPID_PRIVATE_KEY", ""),
         scheduler_enabled=_bool(e("SCHEDULER_ENABLED"), True),
     )

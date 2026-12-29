@@ -13,7 +13,7 @@ from ..web import accounts as acc
 from ..web.runtime import client, tx
 from ..web.services import ServiceError
 from ..web.today import zone
-from . import agenda, ai, attention, book, meetings, people, store, thinking
+from . import agenda, ai, attention, book, mail, meetings, people, store, thinking
 
 MAX_FILE = 5_000_000
 
@@ -104,6 +104,47 @@ def register(app: FastAPI, h: SimpleNamespace) -> None:
             store._id(calendar_id)
             await read_now(request, calendar_id)
             return h.redirect("/desk/calendar")
+        raise ServiceError(404, "I don't know how to do that.")
+
+    # ---- mail
+
+    def mail_page(request: Request, code=200, **more):
+        return page(request, "desk_mail.html", lambda d: {"mailboxes": mail.mailboxes(d), "mail": mail.newest(d)}, code, mail_ready=mail.ready(settings), **more)
+
+    async def with_mail(request: Request, work, action: str = "") -> None:
+        """work(db, user) talks to Gmail, so it runs outside any transaction."""
+        def go():
+            with tx(request) as conn:
+                _, user = h.require_user(request, conn)
+            work(lambda: tx(request), user)
+            if action:
+                with tx(request) as conn:
+                    acc.log_activity(conn, action, user=user, client=client(request))
+        await run_in_threadpool(go)
+
+    @app.get("/desk/mail", response_class=HTMLResponse, include_in_schema=False)
+    def mail_list(request: Request):
+        return mail_page(request)
+
+    @app.post("/desk/mail", include_in_schema=False)
+    async def mail_connect(request: Request):
+        f = await h.read_form(request)
+        password = f.pop("password", "")
+        try:
+            await with_mail(request, lambda db, user: mail.connect(db, user, app.state.deps, f.get("space"), f.get("email", ""), password), "mail_connected")
+        except ServiceError as e:
+            return mail_page(request, e.status, v=f, error=e.message)
+        return h.redirect("/desk/mail?msg=mail_connected")
+
+    @app.post("/desk/mail/{box_id}/{what}", include_in_schema=False)
+    async def mail_action(request: Request, box_id: str, what: str):
+        await h.read_form(request)
+        if what == "delete":
+            return change(request, lambda d: mail.delete(d, box_id), "/desk/mail", "mail_disconnected", "mail_disconnected")
+        if what == "read":
+            store._id(box_id)
+            await with_mail(request, lambda db, user: mail.refresh(db, user, app.state.deps, box_id))
+            return h.redirect("/desk/mail")
         raise ServiceError(404, "I don't know how to do that.")
 
     # ---- people
