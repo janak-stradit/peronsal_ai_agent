@@ -63,6 +63,66 @@ def _count(n: int, more: bool = False) -> str:
     return f"{word}{' more' if more else ''} thing{'s are' if n != 1 else ' is'} ready"
 
 
+def _short(text: str, limit: int = 110) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0].rstrip(",;:.") + "…"
+
+
+def plain(markdown: str) -> str:
+    """The first line of a result that says something, without its formatting."""
+    for line in (markdown or "").splitlines():
+        line = line.strip()
+        if not line or line.startswith(("#", "|", "---", "![")):
+            continue
+        line = re.sub(r"^(?:[-*+>]|\d+[.)])\s+", "", line)
+        line = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", line)
+        line = re.sub(r"[*_`]{1,3}(\S(?:.*?\S)?)[*_`]{1,3}", r"\1", line).strip()
+        if line:
+            return line
+    return ""
+
+
+def gist(s: dict) -> str:
+    """One line for a result that is still closed."""
+    data, text = s.get("run_data") or {}, s.get("run_summary") or ""
+    if s["use_case"] == "events" and data.get("events"):
+        first, others = data["events"][0], len(data["events"]) - 1
+        try:
+            on = f" on {datetime.fromisoformat(first['date']):%A}"
+        except (KeyError, TypeError, ValueError):
+            on = ""
+        return f"{_short(first.get('name') or 'An event', 70)}{on}{f', and {others} more' if others else ''}."
+    if s["use_case"] in ("prospect_brief", "thirty_sec_pitch"):  # the line to say comes first
+        text = next((line for line in text.splitlines() if line.startswith(">") and line.strip("> ")), text)
+    return _short(plain(text))
+
+
+def sky(sections: list[dict], now: datetime) -> dict:
+    """The top of the page: today's weather when the person follows it, else just the time of day."""
+    night = now.hour >= 19 or now.hour < 5
+    look = {"kind": "night" if night else "plain", "temp": "", "line": "", "id": None}
+    for s in sections:
+        data = s.get("run_data") or {}
+        city = next((c for c in data.get("cities") or ([data] if data.get("current") else []) if c.get("current")), None)
+        if s["use_case"] != "weather" or not s["fresh"] or not city:
+            continue
+        current, first = city["current"], (city.get("daily") or [{}])[0]
+        text, chance = f"{first.get('condition') or ''} {current.get('condition') or ''}".lower(), first.get("precip_chance")
+        wet = isinstance(chance, (int, float)) and chance >= RAIN_LIKELY
+        if isinstance(current.get("temp"), (int, float)):
+            look["temp"] = f"{current['temp']:.0f}°"
+        look["line"], look["id"] = current.get("condition") or "", s["id"]
+        look["place"] = city.get("short") or city.get("name") or ""
+        if "snow" in text:
+            look["kind"], look["line"] = "snow", "Snow today"
+        elif wet:
+            look["kind"], look["line"] = "rain", "Rain likely today"
+        elif not night:
+            look["kind"] = "sun" if re.search("clear|sun", text) else "cloud"
+        break
+    return look
+
+
 def build(user: dict, sections: list[dict], now: datetime | None = None) -> dict:
     tz = zone(user)
     now = (now or datetime.now(timezone.utc)).astimezone(tz)
@@ -86,6 +146,8 @@ def build(user: dict, sections: list[dict], now: datetime | None = None) -> dict
 
     ready.sort(key=lambda s: s["run_finished_at"], reverse=True)
     fresh = [s for s in ready if s["fresh"]]
+    for s in ready:
+        s["gist"] = gist(s)
     alert = next((a for a in (weather_alert(s.get("run_data")) for s in fresh if s["use_case"] == "weather") if a), None)
     following = min(upcoming, key=lambda u: u[0], default=None)
     next_text = f"{following[1]['title']} comes next: {when(following[0], now)}." if following else ""
@@ -104,12 +166,19 @@ def build(user: dict, sections: list[dict], now: datetime | None = None) -> dict
         headline, lead = "Nothing new yet today.", next_text
     else:
         headline, lead = "Everything is paused.", "Switch a routine back on when you want me to start again."
+    upcoming.sort(key=lambda u: u[0])
+    today_only = [u for u in upcoming if u[0].date() == now.date()]
+    later = [{"time": clock(t) if today_only else when(t, now), "title": s["title"], "id": s["id"], "use_case": s["use_case"]}
+             for t, s in (today_only or upcoming[:3])]
+    later += [{"time": "", "title": s["title"], "id": s["id"], "use_case": s["use_case"]}
+              for s in waiting if s["use_case"] == "team_report" and not s["next"]]
     return {"greeting": f"{greeting(now)}, {(user.get('full_name') or 'there').split()[0]}.", "headline": headline,
             "lead": lead, "date": f"{now:%A} {now.day} {now:%B}", "saved_at": clock(now),
             "ready": ready, "failed": failed, "running": running, "waiting": waiting,
             "day": [{"time": clock(t), "title": s["title"], "id": s["id"], "state": state, "tone": tone}
                     for t, s, state, tone in sorted(day, key=lambda d: d[0])],
-            "next": next_text}
+            "next": next_text, "later": later, "later_title": "Later today" if today_only else "Coming up",
+            "sky": sky(ready, now)}
 
 
 # ---------------------------------------------------------------------------- the ask box

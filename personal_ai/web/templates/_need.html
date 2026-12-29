@@ -12,3 +12,20 @@
   </div>
 </li>
 {% endmacro %}
+{# The one thing to do first, on Today. The next one takes its place when it is done. #}
+{% macro first_need(i, total, csrf) %}
+<section class="first" aria-label="Do this first">
+  <p>{{ "Do this first" if total > 1 else "One thing for you" }}</p>
+  <h2 data-read>{{ i.title }}</h2>
+  <p class="why" data-read>{{ i.why }}</p>
+  <div class="first-do">
+    {% if i.promise %}<form method="post" action="/desk/promises/{{ i.promise }}/done"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="dashboard"><button class="btn-main">Done</button></form>
+    {% else %}<a class="btn-main" href="{{ i.url }}">{{ i.label }}</a>{% endif %}
+    <form method="post" action="/desk/respond"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="dashboard"><input type="hidden" name="key" value="{{ i.key }}">
+      <button name="state" value="snoozed" aria-label="Remind me tomorrow">Tomorrow</button>
+      <button name="state" value="dismissed">Dismiss</button>
+    </form>
+  </div>
+</section>
+{% if total > 1 %}<p class="all-needs"><a href="/desk">See all {{ total }}</a></p>{% endif %}
+{% endmacro %}

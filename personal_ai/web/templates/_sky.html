@@ -1,0 +1,18 @@
+{# The top of Today: the giant under today's sky. Words go in the call block: on a hill on phones, in the sky on wide screens. #}
+{% from "_assistant.html" import face with context %}
+{% macro sky(mood="happy", kind="plain", temp="", line="", place="", id=None) %}
+<section class="sky {{ kind }}{{ ' trouble-sky' if mood == 'sorry' }}">
+  <div class="sky-back"><svg class="sky-art" viewBox="0 0 390 292" aria-hidden="true">
+    {% if kind == "rain" %}<g stroke="#8FD0C6" stroke-width="2.5" stroke-linecap="round" opacity=".5"><path d="M130 137l-5 17"/><path d="M62 244l-5 17"/><path d="M212 182l-5 17"/><path d="M89 83l-5 17"/><path d="M44 65l-5 17"/><path d="M215 200l-5 17"/><path d="M158 75l-5 17"/><path d="M123 193l-5 17"/><path d="M284 152l-5 17"/><path d="M151 104l-5 17"/><path d="M64 127l-5 17"/><path d="M119 66l-5 17"/><path d="M338 126l-5 17"/><path d="M149 109l-5 17"/><path d="M94 139l-5 17"/><path d="M158 220l-5 17"/><path d="M384 155l-5 17"/><path d="M54 215l-5 17"/><path d="M182 231l-5 17"/><path d="M208 189l-5 17"/><path d="M137 105l-5 17"/><path d="M136 181l-5 17"/><path d="M153 82l-5 17"/><path d="M290 136l-5 17"/><path d="M13 134l-5 17"/><path d="M303 240l-5 17"/><path d="M169 190l-5 17"/><path d="M109 165l-5 17"/><path d="M226 213l-5 17"/><path d="M157 170l-5 17"/></g>
+    {% elif kind == "snow" %}<g fill="#fff" opacity=".7"><circle cx="239" cy="101" r="2"/><circle cx="164" cy="126" r="2"/><circle cx="49" cy="71" r="2.5"/><circle cx="328" cy="131" r="3"/><circle cx="281" cy="225" r="2.5"/><circle cx="366" cy="147" r="2"/><circle cx="352" cy="110" r="2"/><circle cx="219" cy="111" r="3"/><circle cx="331" cy="172" r="2.5"/><circle cx="102" cy="151" r="2.5"/><circle cx="309" cy="142" r="3"/><circle cx="293" cy="110" r="2.5"/><circle cx="59" cy="75" r="3"/><circle cx="125" cy="131" r="3"/><circle cx="323" cy="120" r="2"/><circle cx="177" cy="105" r="2.5"/><circle cx="243" cy="66" r="2"/><circle cx="190" cy="238" r="2"/><circle cx="154" cy="248" r="3"/><circle cx="175" cy="64" r="2.5"/><circle cx="155" cy="142" r="2"/><circle cx="341" cy="165" r="3"/><circle cx="356" cy="269" r="2"/><circle cx="158" cy="218" r="2"/><circle cx="235" cy="134" r="2"/><circle cx="136" cy="157" r="3"/><circle cx="89" cy="144" r="3"/><circle cx="12" cy="153" r="2"/><circle cx="240" cy="103" r="2.5"/><circle cx="193" cy="134" r="3"/><circle cx="57" cy="172" r="2"/><circle cx="225" cy="113" r="2"/><circle cx="38" cy="75" r="2"/><circle cx="94" cy="212" r="3"/></g>
+    {% elif kind == "sun" %}<circle cx="146" cy="96" r="25" fill="#F5B93F"/>
+    {% elif kind == "cloud" %}<path d="M96 112a17 17 0 0 1 3-33 25 25 0 0 1 47-4 19 19 0 0 1 9 37z" fill="#fff" opacity=".26"/>
+    {% elif kind == "night" %}<path d="M150 74a26 26 0 1 0 26 34a22 22 0 0 1-26-34z" fill="#F5D98B"/><g fill="#F5D98B"><circle cx="40" cy="86" r="2.5"/><circle cx="92" cy="70" r="2"/><circle cx="205" cy="76" r="2.5"/><circle cx="360" cy="82" r="2.5"/><circle cx="28" cy="126" r="2"/></g>{% endif %}
+  </svg></div>
+  <div class="sky-in">
+    {% if temp %}<a class="sky-now" href="/sections/{{ id }}"><b>{{ temp }}</b><span>{{ line }}{% if place %}<span class="sr-only"> in {{ place }}</span>{% endif %}</span></a>{% endif %}
+    <div class="sky-giant">{{ face(248, mood) }}</div>
+    <div class="sky-words">{{ caller() }}</div>
+  </div>
+</section>
+{% endmacro %}
