@@ -9,9 +9,9 @@
 .talk-lang select { appearance: auto; width: auto; min-height: 44px; padding: 0 10px; border: 1px solid #5B7B83; border-radius: 14px; background: #2B4E57; color: #fff; font: inherit; font-size: 16px; }
 .talk-main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; padding-block: 8px 14px; overflow-y: auto; }
 .talk-main > :not(.bird, .log) { flex: none; }
-.bird { position: relative; flex: 0 1 200px; min-height: 96px; width: 200px; margin: 0 auto; padding: 0; border: 0; background: none; display: grid; place-items: center; border-radius: 50%; }
+.bird { position: relative; flex: 0 1 240px; min-height: 110px; width: 240px; margin: 0 auto; padding: 0; border: 0; background: none; display: grid; place-items: center; border-radius: 50%; }
 .app .bird:disabled { opacity: 1; cursor: default; } .bird:not(:disabled) { cursor: pointer; }
-.moods { height: 100%; aspect-ratio: 1; display: grid; place-items: center; max-width: 100%; } .moods > span { grid-area: 1 / 1; display: none; height: 80%; aspect-ratio: 1; }
+.moods { height: 100%; aspect-ratio: 1; display: grid; place-items: center; max-width: 100%; } .moods > span { grid-area: 1 / 1; display: none; height: 94%; aspect-ratio: 1; }
 .moods .face { width: 100% !important; height: 100%; }
 .moods > [data-mood=happy] { display: block; }
 [data-state=thinking] .moods > span, [data-state=blocked] .moods > span { display: none; }
@@ -56,3 +56,8 @@
   .app .ask-card :is(.btn-main, .btn-line) { padding: 0 12px; } .ask-card, .done-card { padding: 12px 14px; } .ask-card div { margin-top: 10px; }
 }
 @media (max-height: 640px) { .ask-card > span { max-height: 19vh; } }
+/* its mouth moves while it talks, and it looks up while it thinks */
+[data-state=speaking] .giant .smile { display: none; } [data-state=speaking] .giant .talk { display: inline; transform-box: fill-box; transform-origin: 50% 0; }
+[data-state=listening] .giant .open-eyes { transform: scale(1.12); transform-origin: 0 -153px; }
+@media (prefers-reduced-motion: no-preference) { [data-state=speaking] .giant .talk { animation: mouth .34s ease-in-out infinite alternate; } }
+@keyframes mouth { 0% { transform: scaleY(.25); } 60% { transform: scaleY(1); } 100% { transform: scaleY(.55); } }

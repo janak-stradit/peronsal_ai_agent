@@ -1,2 +1,3 @@
-{# The early bird. Moods: happy, work, sorry, sleep. Decorative: the words next to it carry the meaning. #}
-{% macro face(size=132, mood="happy") %}<span class="face" style="width:{{ size }}px" aria-hidden="true"><img src="/static/bird/{{ mood }}.webp" alt="">{% if mood == "happy" %}<img class="shut" src="/static/bird/blink.webp" alt="">{% endif %}</span>{% endmacro %}
+{# The soft giant. Moods: happy, work, sorry, sleep. The picture has no face: the face is drawn on top, so giant.js can move it.
+   The words next to it carry the meaning, so it is hidden from screen readers until giant.js gives it a button. #}
+{% macro face(size=132, mood="happy") %}<span class="face giant" data-mood="{{ mood }}" style="width:{{ (size * 1.25)|int }}px" aria-hidden="true"><img src="/static/giant/{{ {'work': 'work', 'sorry': 'shy'}.get(mood, 'rest') }}.webp" alt="" width="520" height="520">{% include "_giant_face.svg" %}</span>{% endmacro %}
