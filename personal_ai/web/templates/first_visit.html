@@ -1,14 +1,14 @@
 {% extends "app_base.html" %}
-{% from "_assistant.html" import face %}
+{% from "_sky.html" import sky with context %}
 {% block title %}Welcome{% endblock %}
+{% block look %} on-sky{% endblock %}
+{% block sky %}{% call sky("wave") %}
+  <h1>Hi {{ user.full_name.split()[0] }}. What should I take care of for you?</h1>
+  <p class="lead">Pick as many as you like. I'll do them on a schedule and put the results on one page.</p>
+{% endcall %}{% endblock %}
 {% block content %}
 <script src="/static/places.js" defer></script>
 <div class="narrow">
-  <section class="hello">
-    {{ face(148) }}
-    <div><h1>Hi {{ user.full_name.split()[0] }}. What should I take care of for you?</h1>
-    <p class="lead">Pick as many as you like. I'll do them on a schedule and put the results on one page.</p></div>
-  </section>
   {% if starters %}
   <form method="post" action="/welcome">
     <input type="hidden" name="csrf" value="{{ csrf }}">

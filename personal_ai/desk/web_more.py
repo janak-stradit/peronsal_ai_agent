@@ -13,7 +13,7 @@ from ..web import accounts as acc
 from ..web.runtime import client, tx
 from ..web.services import ServiceError
 from ..web.today import zone
-from . import agenda, ai, attention, book, meetings, people, store, thinking
+from . import agenda, ai, attention, book, google, mail, meetings, people, store, thinking
 
 MAX_FILE = 5_000_000
 
@@ -70,7 +70,7 @@ def register(app: FastAPI, h: SimpleNamespace) -> None:
     # ---- calendar
 
     def calendar_page(request: Request, code=200, **more):
-        return page(request, "desk_calendar.html", lambda d: {"calendars": agenda.calendars(d)}, code, coming=True, **more)
+        return page(request, "desk_calendar.html", lambda d: {"calendars": agenda.calendars(d), "google": google.accounts(d)}, code, coming=True, google_ready=google.ready(settings), **more)
 
     async def read_now(request: Request, calendar_id) -> None:
         def go():
@@ -105,6 +105,94 @@ def register(app: FastAPI, h: SimpleNamespace) -> None:
             await read_now(request, calendar_id)
             return h.redirect("/desk/calendar")
         raise ServiceError(404, "I don't know how to do that.")
+
+    # ---- mail
+
+    def mail_page(request: Request, code=200, **more):
+        return page(request, "desk_mail.html", lambda d: {"mailboxes": mail.mailboxes(d), "mail": mail.newest(d), "google": google.accounts(d)}, code,
+                    mail_ready=mail.ready(settings), google_ready=google.ready(settings), **more)
+
+    async def with_mail(request: Request, work, action: str = "") -> None:
+        """work(db, user) talks to Gmail, so it runs outside any transaction."""
+        def go():
+            with tx(request) as conn:
+                _, user = h.require_user(request, conn)
+            work(lambda: tx(request), user)
+            if action:
+                with tx(request) as conn:
+                    acc.log_activity(conn, action, user=user, client=client(request))
+        await run_in_threadpool(go)
+
+    @app.get("/desk/mail", response_class=HTMLResponse, include_in_schema=False)
+    def mail_list(request: Request):
+        return mail_page(request)
+
+    @app.post("/desk/mail", include_in_schema=False)
+    async def mail_connect(request: Request):
+        f = await h.read_form(request)
+        password = f.pop("password", "")
+        try:
+            await with_mail(request, lambda db, user: mail.connect(db, user, app.state.deps, f.get("space"), f.get("email", ""), password), "mail_connected")
+        except ServiceError as e:
+            return mail_page(request, e.status, v=f, error=e.message)
+        return h.redirect("/desk/mail?msg=mail_connected")
+
+    @app.post("/desk/mail/{box_id}/{what}", include_in_schema=False)
+    async def mail_action(request: Request, box_id: str, what: str):
+        await h.read_form(request)
+        if what == "delete":
+            return change(request, lambda d: mail.delete(d, box_id), "/desk/mail", "mail_disconnected", "mail_disconnected")
+        if what == "read":
+            store._id(box_id)
+            await with_mail(request, lambda db, user: mail.refresh(db, user, app.state.deps, box_id))
+            return h.redirect("/desk/mail")
+        raise ServiceError(404, "I don't know how to do that.")
+
+    # ---- Google, for both
+
+    @app.post("/desk/google", include_in_schema=False)
+    async def google_start(request: Request):
+        f = await h.read_form(request)
+        with tx(request) as conn:
+            _, user = h.require_user(request, conn)
+            with store.scope(conn, user["id"], work_name=settings.work_space_name) as d:
+                space = str(d.space(f.get("space"))["id"])
+        try:
+            url, keep = google.start(settings, user, space)
+        except ServiceError as e:
+            return mail_page(request, e.status, error=e.message)
+        out = h.redirect(url)
+        out.set_cookie(google.COOKIE, keep, max_age=google.MINUTES * 60, httponly=True, samesite="lax", secure=settings.cookie_secure, path=google.BACK_PATH)
+        return out
+
+    @app.get(google.BACK_PATH, include_in_schema=False)
+    async def google_back(request: Request, state: str = "", code: str = "", error: str = ""):
+        def work(db, user):
+            if error:
+                raise ServiceError(400, "You didn't allow it at Google, so nothing is connected." if error == "access_denied" else "Google stopped the connection. Try again.")
+            got = google.finish(settings, user, request.cookies.get(google.COOKIE, ""), state, code)
+            with db() as conn:
+                with store.scope(conn, user["id"], work_name=settings.work_space_name) as d:
+                    google.save(d, settings, got)
+            mail.refresh(db, user, app.state.deps)
+            agenda.refresh(db, user, app.state.deps)
+        try:
+            await with_mail(request, work, "google_connected")
+            out = h.redirect("/desk/mail?msg=google_connected")
+        except ServiceError as e:
+            if e.status == 401:
+                raise
+            out = mail_page(request, e.status, error=e.message)
+        out.delete_cookie(google.COOKIE, path=google.BACK_PATH)
+        return out
+
+    @app.post("/desk/google/{google_id}/delete", include_in_schema=False)
+    async def google_delete(request: Request, google_id: str):
+        await h.read_form(request)
+        token = []
+        out = change(request, lambda d: token.append(google.disconnect(d, settings, google_id)), "/desk/mail", "google_disconnected", "google_disconnected")
+        await run_in_threadpool(google.withdraw, token[0])
+        return out
 
     # ---- people
 

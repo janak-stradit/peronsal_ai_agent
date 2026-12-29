@@ -21,7 +21,7 @@ from ..web import push
 from ..web.runtime import client, tx
 from ..web.services import ServiceError
 from ..web.today import zone
-from . import agenda, attention, book, meetings, people, review, store, thinking, web_more
+from . import agenda, attention, book, mail, meetings, people, review, store, thinking, web_more
 
 AGENT = "desk"
 DRAFT = """You draft one email for the person you assist. Write in their voice, plainly and briefly, ready to send. Use only \
@@ -311,7 +311,7 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
                        "promises": store.promises(d) + store.promises(d, closed=True), "messages": store.messages(d),
                        "people": [{**p, "contact": people.touches(d, p["id"])} for p in people.everyone(d, limit=100_000)],
                        "meetings": [meetings.get(d, m["id"]) for m in meetings.everything(d)], "objections": meetings.objections(d),
-                       "calendars": agenda.calendars(d), "thinking": thinking.everything(d), "chapters": book.chapters(d)}
+                       "calendars": agenda.calendars(d), "mailboxes": mail.mailboxes(d), "mail": mail.newest(d), "thinking": thinking.everything(d), "chapters": book.chapters(d)}
             acc.log_activity(conn, "space_downloaded", user=user, client=client(request))
         name = re.sub(r"[^A-Za-z0-9]+", "-", space["name"]).strip("-") or "space"
         return Response(json.dumps(out, default=str, indent=2, ensure_ascii=False), media_type="application/json",

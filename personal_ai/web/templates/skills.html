@@ -1,0 +1,19 @@
+{% extends "app_base.html" %}
+{% from "_assistant.html" import face with context %}
+{% block title %}Skills{% endblock %}
+{% block content %}
+<div class="narrow">
+  <div class="routines-head"><div><h1>What I've learned</h1><p class="lead">Things you taught me to do when you ask. Tell me what you'd like, and I'll show you the steps before I learn it.</p></div>
+  <a class="btn-main" href="/talk?ask=Make%20a%20skill%20that%20">Teach me a skill</a></div>
+  {% if skills %}
+  <ul class="plain-list skills">
+    {% for s in skills %}
+    <li><div><b>{{ s.name }}</b>{% for line in s.lines %}<span>{{ line }}</span>{% endfor %}</div>
+      <a class="btn-line" href="/talk?ask={{ ('Run ' ~ s.name ~ (' for ' if s.gap else ''))|urlencode }}" aria-label="Run {{ s.name }}">Run</a>
+      <form method="post" action="/skills/{{ s.id }}/forget"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn-quiet" aria-label="Forget {{ s.name }}">Forget</button></form></li>
+    {% endfor %}
+  </ul>
+  {% else %}<div class="bird-row">{{ face(120, "happy") }}<p class="lead">Nothing yet. Try: “Make a skill called Client check that looks up a company's latest news and tells me what to ask them.”</p></div>{% endif %}
+  <p class="hint">A skill can search the web, get news and weather, and look at your own promises. It only reads: it never sends, changes or deletes anything. To do something at a set time, use a <a href="/routines">routine</a>.</p>
+</div>
+{% endblock %}

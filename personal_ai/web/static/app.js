@@ -17,7 +17,7 @@
   // Results on the way: refresh, but never while someone is typing or listening.
   if (document.body.dataset.running) setInterval(function () {
     var ask = $('ask'), at = document.activeElement;
-    var busy = (ask && ask.value) || (at && at.matches('input, textarea, select')) || (read && read.textContent === 'Stop reading');
+    var busy = (ask && ask.value) || (at && at.matches('input, textarea, select')) || document.querySelector('.result[open]') || (read && read.textContent.trim() === 'Stop reading');
     var url = new URL(location.href); url.searchParams.delete('msg');
     if (!busy && navigator.onLine) location.replace(url);
   }, 4000);
@@ -44,19 +44,6 @@
     });
   });
 
-  // Long results start folded.
-  document.querySelectorAll('.result-body').forEach(function (body) {
-    if (body.scrollHeight < 520) return;
-    body.classList.add('folded');
-    var b = document.createElement('button');
-    b.type = 'button'; b.className = 'text-btn'; b.textContent = 'Show all'; b.setAttribute('aria-expanded', 'false');
-    b.addEventListener('click', function () {
-      var folded = body.classList.toggle('folded');
-      b.textContent = folded ? 'Show all' : 'Show less'; b.setAttribute('aria-expanded', String(!folded));
-    });
-    body.after(b);
-  });
-
   // On phones the second row of links scrolls: start with the current one in view.
   var here = document.querySelector('.admin-nav [aria-current]');
   if (here) here.parentNode.scrollLeft = here.offsetLeft - 20;
@@ -64,9 +51,9 @@
   // Read it to me.
   var read = $('readAloud');
   if (read && window.Voice && Voice.can) {
-    var reading = false;
+    var reading = false, word = read.querySelector('span') || read, start = word.textContent;
     read.hidden = false;
-    var stop = function () { reading = false; Voice.stop(); read.textContent = 'Read it to me'; };
+    var stop = function () { reading = false; Voice.stop(); word.textContent = start; };
     read.addEventListener('click', function () {
       if (reading) { stop(); return; }
       var parts = [];
@@ -74,7 +61,7 @@
         var lines = el.querySelectorAll('h2, h3, p, li');
         (lines.length ? Array.from(lines) : [el]).forEach(function (l) { var t = l.textContent.trim(); if (t) parts.push(/[.!?:]$/.test(t) ? t : t + '.'); });
       });
-      reading = true; read.textContent = 'Stop reading';
+      reading = true; word.textContent = 'Stop reading';
       Voice.unlock().then(function () { if (reading) Voice.speak(parts.join(' '), stop); });
     });
     window.addEventListener('pagehide', function () { Voice.stop(); });

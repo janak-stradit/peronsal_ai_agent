@@ -1,4 +1,4 @@
-{% from "_assistant.html" import face %}
+{% from "_assistant.html" import face with context %}
 {% from "_icons.html" import icon %}
 <!DOCTYPE html>
 <html lang="en">
@@ -10,41 +10,58 @@
   <link rel="stylesheet" href="/static/today.css">
   <link rel="stylesheet" href="/static/talk.css">
   {% include "_pwa_head.html" %}
+  <script src="/static/giant.js" defer></script>
   <script src="/static/app.js" defer></script>
   <script src="/static/voice.js" defer></script>
+  {% if only_me %}<script src="/static/ears.js" defer></script>{% endif %}
   <script src="/static/talk.js" defer></script>
 </head>
-<body class="app talk" data-state="ready" data-name="{{ first_name }}"{% if own_voice() %} data-own-voice{% endif %}>
-<header class="talk-head">
-  <a href="/dashboard">{{ icon("arrow-left") }}Today</a>
-  <button type="button" id="mode">Type instead</button>
-</header>
-<main class="talk-main">
+<body class="app talk" data-state="ready" data-name="{{ first_name }}"{% if own_voice() %} data-own-voice{% endif %}{% if only_me %} data-only-me{% endif %}>
+<section class="room">
+  <header class="talk-head">
+    <a href="/dashboard">{{ icon("arrow-left") }}Today</a>
+    <button type="button" id="mute" aria-pressed="false" hidden>Mute</button>
+  </header>
   <button type="button" class="bird" id="bird" aria-label="Interrupt" disabled>
     <span class="ring" aria-hidden="true"></span><span class="ring two" aria-hidden="true"></span>
-    <span class="moods" aria-hidden="true">{% for mood in ["happy", "work", "sorry"] %}<span data-mood="{{ mood }}">{{ face(168, mood) }}</span>{% endfor %}</span>
+    <span class="moods" aria-hidden="true">{% for mood in ["happy", "work", "sorry", "wave"] %}<span data-mood="{{ mood }}">{{ face(168, mood) }}</span>{% endfor %}</span>
   </button>
-  <div class="talk-status" role="status"><h1 id="status">Hi {{ first_name }}</h1><p id="hint">Ask me anything, or tell me what to set up.</p></div>
+</section>
+<main class="talk-main">
+  <div class="talk-status" role="status"><h1 id="status">Hi {{ first_name }}, what shall we do?</h1><p id="hint">I'm {{ helper_name(user) }}. Ask me anything, or tell me what to set up.</p></div>
+  <div class="ideas" id="ideas">
+    <button type="button">Will it rain this evening?</button>
+    <button type="button">Cricket news every evening at 8</button>
+    <button type="button">I want to teach you something new</button>
+  </div>
   <div class="log" id="log" role="log" aria-label="Conversation" tabindex="0"></div>
   <div id="card"></div>
   <p class="talk-note" id="note" hidden></p>
+  <p class="small" id="privacy">Your browser may send your voice to its maker to understand it. <button type="button" id="more">What happens to my voice?</button></p>
+  <div id="did" hidden><ul></ul><p>I don't keep what we said. Only what you asked me to set up stays.</p></div>
 </main>
 <footer class="talk-foot">
   <input type="hidden" id="csrf" value="{{ csrf }}">
-  <div id="before">
-    <button type="button" class="start" id="start">{{ icon("mic") }}<span>Start talking</span></button>
-    <p class="small" id="privacy">To understand you, your browser may send your voice to its maker, such as Google or Apple. I only receive the words, and I don't store the conversation.</p>
-  </div>
-  <div class="call" id="call" hidden>
-    <button type="button" id="mute" aria-pressed="false">{{ icon("mic") }}<span>Mute</span></button>
-    <button type="button" class="end" id="end">{{ icon("close") }}<span>End</span></button>
-  </div>
   <form class="type" id="type" hidden>
     <label class="sr-only" for="words">Your message</label>
     <input id="words" maxlength="2000" autocomplete="off" placeholder="Type to me">
     <button>Send</button>
   </form>
+  <div class="dock" id="dock">
+    <button type="button" class="round" id="mode"><span><svg class="i to-type" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M8 14h8"/></svg>{{ icon("mic", "i to-talk") }}</span><b>Type</b></button>
+    <button type="button" class="round big" id="start"><span>{{ icon("mic", "i to-talk") }}{{ icon("check", "i to-finish") }}<svg class="i to-stop" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg></span><b>Tap and talk</b></button>
+    <label class="round" id="tongue"><span>{{ icon("globe") }}</span><b aria-hidden="true">English</b><select id="lang" aria-label="Language we talk in">{% for code, l in languages.items() %}<option value="{{ code }}" data-tag="{{ l[2] }}">{{ l[1] }}</option>{% endfor %}</select></label>
+    <button type="button" class="round end" id="end" hidden><span>{{ icon("close") }}</span><b>End</b></button>
+  </div>
+  <div class="after" id="after" hidden><a class="btn-main" href="/dashboard">Back to Today</a><button type="button" id="again">Keep talking</button></div>
 </footer>
+<dialog class="voice-note" id="voiceNote" aria-labelledby="voiceTitle">
+  <h2 id="voiceTitle">What happens to your voice</h2>
+  <p>To understand you, your browser may send your voice to its maker, such as Google or Apple. In languages other than English it may also send my answers there, to read them out.</p>
+  <p>{% if only_me %}I use the sound only to check that it's you, then throw it away.{% else %}I only receive the words.{% endif %} I don't store the conversation.</p>
+  {% if own_ears() %}<p><a href="/my-voice">{{ "I only listen to your voice" if only_me else "Noisy around you? Let me listen only to your voice" }}</a></p>{% endif %}
+  <form method="dialog"><button class="btn-main">OK</button></form>
+</dialog>
 <noscript><p class="talk-note">Talking needs JavaScript. You can still <a href="/dashboard">use the Today page</a>.</p></noscript>
 </body>
 </html>

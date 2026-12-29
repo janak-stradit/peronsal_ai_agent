@@ -57,6 +57,18 @@ try:
     print("desk schema, part three applied (calendars)")
     run_script(conn, "schema_alerts.sql")
     print("alerts schema applied (quiet hours, daily limit)")
+    run_script(conn, "schema_voice.sql")
+    print("voice schema applied (whose voice to listen to)")
+    run_script(conn, "schema_skills.sql")
+    print("skills schema applied (what people taught the assistant)")
+    run_script(conn, "schema_desk_mail.sql")
+    print("desk schema, part four applied (mail)")
+    run_script(conn, "schema_desk_google.sql")
+    print("desk schema, part five applied (Google)")
+    run_script(conn, "schema_helper.sql")
+    print("helper schema applied (the assistant's name)")
+    run_script(conn, "schema_clothes.sql")
+    print("clothes schema applied (what the assistant wears)")
     for extra, label in [("schema_triggers.sql", "updated_at triggers (PL/pgSQL)"),
                          ("schema_vector.sql", "pgvector embeddings")]:
         try:

@@ -142,12 +142,21 @@ def cmd_push_key(args, settings, conn) -> int:
     return 0
 
 
+def cmd_mail_key(args, settings, conn) -> int:
+    from .desk.mail import new_key
+    print(f"MAIL_KEY={new_key()}")
+    print("# Add the line above to .env and restart. Keep it secret, and keep it: without it people must connect their mail again.")
+    return 0
+
+
 def cmd_voice_setup(args, settings, conn) -> int:
+    from .web import ears
     from .web.voice import VOICES, download
     name = args.voice or settings.voice_name
     if name not in VOICES:
         print(f"Choose one of: {', '.join(VOICES)}", file=sys.stderr)
         return 2
+    print(f"Voice check ready: {ears.download()}")
     print(f"Voice ready: {download(name)}\nRestart the app to use it (VOICE_NAME={name}).")
     return 0
 
@@ -241,8 +250,10 @@ def main(argv: list[str] | None = None) -> int:
 
     pk = sub.add_parser("push-key", help="make the key that notifications need")
     pk.set_defaults(fn=cmd_push_key)
+    mk = sub.add_parser("mail-key", help="make the key that locks saved mail passwords")
+    mk.set_defaults(fn=cmd_mail_key)
 
-    vs = sub.add_parser("voice-setup", help="download the assistant's natural voice")
+    vs = sub.add_parser("voice-setup", help="download the assistant's natural voice and the check for whose voice it hears")
     vs.add_argument("--voice")
     vs.set_defaults(fn=cmd_voice_setup)
     ts = sub.add_parser("two-step-off", help="switch two-step sign-in off for someone who lost their phone")
