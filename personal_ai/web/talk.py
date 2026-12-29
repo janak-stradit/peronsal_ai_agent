@@ -841,6 +841,7 @@ def register(app: FastAPI, h: SimpleNamespace) -> None:
                     out = perform(conn, deps, user, undo, who)
                 out["say"] = "Undone. " + out["say"].removeprefix("Done. ")
                 (out.get("done") or {}).pop("undo", None)
+                out["undone"] = bool(out.get("done"))
                 return out
             if not pending and re.search(r"\b(what|anything) (needs me|needs my attention|do i owe|did i promise|is due|have i promised|i promised)\b|\bmy promises\b",
                                          text, re.I):

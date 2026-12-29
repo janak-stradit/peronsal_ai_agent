@@ -39,7 +39,7 @@
     }).then(function (b) { return new Promise(function (ok, no) { ctx.decodeAudioData(b, ok, no); }); });
   }
 
-  function speak(text, done, tag) {
+  function speak(text, done, tag, reading) {  // reading(piece): called as each piece begins
     stop();
     tag = tag && !/^en/.test(tag) ? tag : lang;
     var mine = turn, list = pieces(text), i = 0;
@@ -49,7 +49,8 @@
       if (mine !== turn) return;
       if (!synth) { setTimeout(finish, 1200); return; }
       if (i >= list.length) { finish(); return; }
-      var part = list[i++], over = false, u = Voice.last = new SpeechSynthesisUtterance(part), v = best(tag), timer;
+      var part = list[i++]; if (reading) reading(part);
+      var over = false, u = Voice.last = new SpeechSynthesisUtterance(part), v = best(tag), timer;
       var go = function () { if (!over) { over = true; clearTimeout(timer); device(); } };
       if (v) u.voice = v;
       u.lang = v ? v.lang : tag; u.onend = u.onerror = go;
@@ -70,6 +71,7 @@
       now.then(function (sound) {
         clearTimeout(patience);
         if (gaveUp || mine !== turn) return;
+        if (reading) reading(list[i]);
         i++; next = fetchPiece(i);   // the next piece is made while this one plays
         source = ctx.createBufferSource(); source.buffer = sound; source.connect(ctx.destination);
         source.onended = function () { setTimeout(play, 90); };

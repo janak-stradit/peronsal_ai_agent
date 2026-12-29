@@ -221,8 +221,8 @@ class Limits(TalkBase):
 
     def test_page(self):
         page = self.client.get("/talk").text
-        self.assertIn("Start talking", page)
-        self.assertIn("Type instead", page)
+        self.assertIn("Tap and talk", page)
+        self.assertIn("<b>Type</b>", page)
         self.create()
         self.assertIn('href="/talk"', self.client.get("/dashboard").text)
 
