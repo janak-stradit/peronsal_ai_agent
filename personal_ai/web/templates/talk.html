@@ -26,7 +26,7 @@
     <span class="ring" aria-hidden="true"></span><span class="ring two" aria-hidden="true"></span>
     <span class="moods" aria-hidden="true">{% for mood in ["happy", "work", "sorry"] %}<span data-mood="{{ mood }}">{{ face(168, mood) }}</span>{% endfor %}</span>
   </button>
-  <div class="talk-status" role="status"><h1 id="status">Hi {{ first_name }}</h1><p id="hint">Ask me anything, or tell me what to set up.</p></div>
+  <div class="talk-status" role="status"><h1 id="status">Hi {{ first_name }}</h1><p id="hint">I'm {{ helper_name(user) }}. Ask me anything, or tell me what to set up.</p></div>
   <div class="log" id="log" role="log" aria-label="Conversation" tabindex="0"></div>
   <div id="card"></div>
   <p class="talk-note" id="note" hidden></p>

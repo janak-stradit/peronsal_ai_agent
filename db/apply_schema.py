@@ -65,6 +65,8 @@ try:
     print("desk schema, part four applied (mail)")
     run_script(conn, "schema_desk_google.sql")
     print("desk schema, part five applied (Google)")
+    run_script(conn, "schema_helper.sql")
+    print("helper schema applied (the assistant's name)")
     for extra, label in [("schema_triggers.sql", "updated_at triggers (PL/pgSQL)"),
                          ("schema_vector.sql", "pgvector embeddings")]:
         try:

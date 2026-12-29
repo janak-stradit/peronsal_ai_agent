@@ -26,6 +26,12 @@
     <div class="card-foot"><button class="btn primary">Update password</button></div>
   </form>
 </div>
+<form method="post" action="/account/helper" class="card">
+  <div class="card-head"><div><h2>My name</h2><p>Call me what you like. Only you see it.</p></div></div>
+  <div class="card-body form"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="field"><span>Name</span><input name="helper_name" value="{{ helper_name(user) }}" maxlength="24" autocomplete="off"><small>Leave it empty to go back to {{ helper_name({}) }}.</small></label></div>
+  <div class="card-foot"><button class="btn primary">Save my name</button></div>
+</form>
 <div class="card"><div class="card-head"><div><h2>Two-step sign-in</h2><p>A code from your phone as well as your password.</p></div><a class="btn sm" href="/account/two-step">Set up</a></div><div class="card-body"></div></div>
 {% if own_ears() %}<div class="card"><div class="card-head"><div><h2>Only my voice</h2><p>When we talk, I ignore other people and the television.</p></div><a class="btn sm" href="/my-voice">Set up</a></div><div class="card-body"></div></div>{% endif %}
 {% if push_key() %}<div class="card"><div class="card-head"><div><h2>Notifications</h2><p>A short message on this device when a routine finishes.</p></div><a class="btn sm" href="/notifications">Set up</a></div><div class="card-body"></div></div>{% endif %}

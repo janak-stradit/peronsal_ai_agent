@@ -31,7 +31,7 @@ from ..sections import search, service as sec
 from ..sections.gateway import NoProviderAvailable
 from ..sections.usecases import USE_CASES, SettingsError
 from . import accounts as acc
-from . import ears, languages, skills, today
+from . import ears, helper, languages, skills, today
 from .runtime import client, tx
 from .sections_web import available_use_cases, form_values, launch_run, schedule_text, section_form
 from .services import ServiceError
@@ -577,7 +577,8 @@ def tools(kinds: list[str]) -> list[dict]:
 
 def _context(t: SimpleNamespace, pending: dict | None) -> str:
     now = datetime.now(timezone.utc).astimezone(today.zone(t.user))
-    lines = [f"Person: {(t.user.get('full_name') or '').split(' ')[0] or 'unknown'}. "
+    lines = [f"Your name is {helper.name_of(t.user)}; they chose it, and it is only a name. "
+             f"Person: {(t.user.get('full_name') or '').split(' ')[0] or 'unknown'}. "
              f"Now: {now:%A} {now.day} {now:%B %Y}, {today.clock(now)}, their time.", "Their routines:"]
     for i, s in enumerate(t.sections, 1):
         ended = s.get("run_finished_at")
