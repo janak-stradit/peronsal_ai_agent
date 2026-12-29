@@ -54,8 +54,9 @@ class Pictures(unittest.TestCase):
             with self.assertRaises(ServiceError):
                 clothes.clean("chef", [], [])
 
-    def test_new_year_is_ready(self):
-        self.assertTrue(clothes.made("new-year"))
+    def test_what_is_ready(self):
+        for name in ("new-year", *clothes.JOBS):
+            self.assertTrue(clothes.made(name), name)
 
 
 class Pages(TalkBase):
@@ -82,6 +83,20 @@ class Pages(TalkBase):
         self.assertEqual(self.post("/account/clothes", {"outfit": "", "festival_new-year": "on"}).status_code, 303)
         row = query_one(self.conn, "SELECT festivals FROM core.users WHERE id = %s", (self.user["id"],))
         self.assertEqual(row["festivals"], ["new-year"])
+
+    def test_a_job_outfit_is_worn_on_every_page_until_a_festival(self):
+        self.create()
+        with mock.patch.object(clothes, "today_for", lambda user: date(2027, 2, 1)):
+            page = self.client.get("/account").text
+            for job in clothes.JOBS:
+                self.assertIn(f'name="outfit" value="{job}"', page)
+            self.assertEqual(self.post("/account/clothes", {"outfit": "chef", "festival_new-year": "on"}).status_code, 303)
+            self.assertRegex(self.client.get("/account").text, r'name="outfit" value="chef" checked')
+            for path in ("/dashboard", "/talk", "/install"):
+                self.assertRegex(self.client.get(path).text, r'src="/static/giant/chef/\w+\.webp"', path)
+            self.assertNotIn("data-wish", self.client.get("/dashboard").text)
+        with mock.patch.object(clothes, "today_for", lambda user: date(2026, 12, 31)):
+            self.assertIn("/static/giant/new-year/", self.client.get("/dashboard").text)
 
 
 if __name__ == "__main__":
