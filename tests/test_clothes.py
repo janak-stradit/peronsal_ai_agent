@@ -42,6 +42,11 @@ class Calendar(unittest.TestCase):
         self.assertEqual(clothes.days("diwali", 2050), [])
         self.assertIsNone(clothes.coming("diwali", date(2050, 1, 1)))
 
+    def test_the_next_festival_is_listed_first(self):
+        with mock.patch.object(clothes, "today_for", lambda user: date(2027, 1, 5)):
+            self.assertEqual([f["id"] for f in clothes.choices(ALL)["festivals"]],
+                             ["eid", "holi", "independence-day", "navratri", "diwali", "christmas", "new-year"])
+
     def test_the_day_is_the_persons_own(self):
         self.assertIsInstance(clothes.today_for({"timezone": "Nowhere/Else"}), date)
 
@@ -55,7 +60,7 @@ class Pictures(unittest.TestCase):
                 clothes.clean("chef", [], [])
 
     def test_what_is_ready(self):
-        for name in ("new-year", *clothes.JOBS):
+        for name in (*clothes.FESTIVALS, *clothes.JOBS):
             self.assertTrue(clothes.made(name), name)
 
 
@@ -97,6 +102,19 @@ class Pages(TalkBase):
             self.assertNotIn("data-wish", self.client.get("/dashboard").text)
         with mock.patch.object(clothes, "today_for", lambda user: date(2026, 12, 31)):
             self.assertIn("/static/giant/new-year/", self.client.get("/dashboard").text)
+
+    def test_every_festival_is_worn_with_its_own_greeting(self):
+        self.create()
+        page = self.client.get("/account").text
+        for f in clothes.FESTIVALS:
+            on = "checked" in page.split(f'name="festival_{f}"')[1].split(">")[0]
+            self.assertEqual(on, f == "new-year", f)   # nothing else is on until the person says so
+        self.assertEqual(self.post("/account/clothes", {f"festival_{f}": "on" for f in clothes.FESTIVALS}).status_code, 303)
+        for f in clothes.FESTIVALS:
+            with mock.patch.object(clothes, "today_for", lambda user, f=f: clothes.days(f, 2027)[0][0]):
+                page = self.client.get("/dashboard").text
+                self.assertIn(f"/static/giant/{f}/", page, f)
+                self.assertIn(f'data-wish="{clothes.WISHES[f]}"', page, f)
 
 
 if __name__ == "__main__":

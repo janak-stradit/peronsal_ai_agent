@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import re
 import unittest
+from datetime import date
 from pathlib import Path
+from unittest import mock
 
+from personal_ai.web import clothes
 from tests.test_talk import TalkBase
 
 STATIC = Path(__file__).parents[1] / "personal_ai/web/static"
@@ -31,6 +34,12 @@ class Pictures(unittest.TestCase):
 
 
 class Pages(TalkBase):
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.object(clothes, "today_for", lambda user: date(2027, 2, 1))   # not a festival, whatever today is
+        p.start()
+        self.addCleanup(p.stop)
+
     def test_on_today_talk_and_sign_in(self):
         today = self.client.get("/dashboard").text
         self.assertIn('class="face giant"', today)

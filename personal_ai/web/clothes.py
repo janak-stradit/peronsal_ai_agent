@@ -84,7 +84,8 @@ def choices(user: dict) -> dict:
         day = coming(f, today)
         return "" if not day else "Today" if day == today else "Tomorrow" if day == today + timedelta(days=1) else f"{day.day} {day:%B}"
     return {"jobs": [{"id": j, "name": n} for j, n in JOBS.items() if made(j)],
-            "festivals": [{"id": f, "name": n, "when": when(f), "on": f in picked} for f, n in FESTIVALS.items() if made(f)]}
+            "festivals": [{"id": f, "name": n, "when": when(f), "on": f in picked}
+                          for f, n in sorted(FESTIVALS.items(), key=lambda x: coming(x[0], today) or date.max) if made(f)]}
 
 
 def clean(outfit: str | None, festivals: list[str], before: list[str]) -> tuple[str, list[str]]:
