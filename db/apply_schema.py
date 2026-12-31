@@ -69,6 +69,8 @@ try:
     print("helper schema applied (the assistant's name)")
     run_script(conn, "schema_clothes.sql")
     print("clothes schema applied (what the assistant wears)")
+    run_script(conn, "schema_learning.sql")
+    print("learning schema applied (how people like to talk, and what is missing)")
     for extra, label in [("schema_triggers.sql", "updated_at triggers (PL/pgSQL)"),
                          ("schema_vector.sql", "pgvector embeddings")]:
         try:

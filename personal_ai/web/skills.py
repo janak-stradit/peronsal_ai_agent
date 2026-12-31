@@ -19,12 +19,12 @@ from ..desk import attention, store
 from ..sections import search
 from ..sections.gateway import NoProviderAvailable, fetch
 from . import accounts as acc
-from . import today
+from . import learning, today
 from .runtime import client, tx
 from .services import ServiceError
 
 IT = "{it}"          # the gap the person fills in when they run it
-MOST_STEPS, MOST_SKILLS = 4, 30
+MOST_STEPS, MOST_SKILLS, MOST_VERSIONS = 4, 30, 10
 STEPS = {            # what a step can do: how it is shown to the person
     "search": "Search the web for “{}”", "news": "Get the news about {}", "weather": "Get the weather in {}",
     "promises": "Look at your own open promises on the Desk"}
@@ -60,7 +60,7 @@ def in_words(skill: dict) -> str:
 
 
 def mine(conn, user_id) -> list[dict]:
-    return query(conn, "SELECT id, name, steps, answer, used_at FROM core.skills WHERE user_id = %s ORDER BY lower(name)", (user_id,))
+    return query(conn, "SELECT id, name, steps, answer, used_at, (SELECT count(*) FROM core.skill_versions v WHERE v.skill_id = core.skills.id) AS versions FROM core.skills WHERE user_id = %s ORDER BY lower(name)", (user_id,))
 
 
 def get(conn, user_id, skill_id) -> dict:
@@ -100,6 +100,11 @@ def perform(conn, user: dict, action: dict, who) -> dict:
         acc.log_activity(conn, "skill_deleted", user=user, client=who)
         return {"say": f"Done. I've forgotten {s['name']}.", "done": {"title": f"{s['name']} is forgotten", "detail": "", "undo": _definition(s)}}
     old = _same(conn, user["id"], action["name"])
+    if old and _definition(old) != {k: action[k] for k in ("do", "name", "steps", "answer")}:
+        execute(conn, "INSERT INTO core.skill_versions (skill_id, name, steps, answer) VALUES (%s, %s, %s::jsonb, %s)",
+                (old["id"], old["name"], as_json(old["steps"]), old["answer"]))
+        execute(conn, "DELETE FROM core.skill_versions WHERE id IN (SELECT id FROM core.skill_versions WHERE skill_id = %s ORDER BY id DESC OFFSET %s)",
+                (old["id"], MOST_VERSIONS))
     row = query_one(conn, """INSERT INTO core.skills (user_id, name, steps, answer) VALUES (%s, %s, %s::jsonb, %s)
                              ON CONFLICT (user_id, lower(name)) DO UPDATE SET name = EXCLUDED.name, steps = EXCLUDED.steps, answer = EXCLUDED.answer RETURNING id""",
                     (user["id"], action["name"], as_json(action["steps"]), action["answer"]))
@@ -109,7 +114,32 @@ def perform(conn, user: dict, action: dict, who) -> dict:
                      "undo": _definition(old) if old else {"do": "unskill", "id": str(row["id"])}}}
 
 
+def go_back(conn, user: dict, skill_id, who) -> None:
+    """The version before this one. The one it replaces is kept, so going back twice brings it back."""
+    s = get(conn, user["id"], skill_id)
+    was = query_one(conn, "SELECT id, name, steps, answer FROM core.skill_versions WHERE skill_id = %s ORDER BY id DESC LIMIT 1", (s["id"],))
+    if not was:
+        raise ServiceError(404, "There is no earlier version of that skill.")
+    execute(conn, "DELETE FROM core.skill_versions WHERE id = %s", (was["id"],))
+    perform(conn, user, {**_definition(was), "name": s["name"]}, who)
+
+
 # ---------------------------------------------------------------------------- running one
+
+EMPTY = ("Nothing found.", "This didn't work just now.")
+
+
+def trial(db, deps, user: dict, action: dict, example: str) -> tuple[str, list[str]]:
+    """Run a proposed skill once, before it is offered: (what to show the person, the steps that brought nothing)."""
+    if needs_it(action) and not example.strip():
+        return "", []
+    found, _ = run(db, deps, user, action, example)
+    empty = [did for did, text in found if text in EMPTY or text.startswith("I couldn't find")]
+    n = len(found) - len(empty)
+    with_ = f" with {' '.join(example.split())[:60]}" if needs_it(action) else ""
+    return (f"I tried it{with_}: " + ("every step found something." if not empty else f"{n} of {len(found)} steps found something."), empty)
+
+
 
 def _weather(conn, deps, place: str) -> str:
     spot = deps.geocode(place)
@@ -156,6 +186,8 @@ def run(db, deps, user: dict, skill: dict, it: str = "") -> tuple[list[tuple[str
         except NoProviderAvailable:
             text = "This didn't work just now."
         found.append((STEPS[s["do"]].format(about), text))
+    if "id" not in skill:                    # only a trial
+        return found, links
     with db() as conn:
         execute(conn, "UPDATE core.skills SET used_at = now() WHERE user_id = %s AND id = %s", (user["id"], skill["id"]))
     return found, links
@@ -183,7 +215,17 @@ def register(app: FastAPI, h: SimpleNamespace) -> None:
         with tx(request) as conn:
             _, user = h.require_user(request, conn)
             rows = [{**s, "lines": in_words(s).split("\n"), "gap": needs_it(s)} for s in mine(conn, user["id"])]
-        return h.render(request, "skills.html", user=user, skills=rows)
+            habits = [{"id": x["id"], "text": learning.in_words(x)} for x in learning.mine(conn, user["id"])]
+            gaps = learning.gaps(conn, user["id"])
+        return h.render(request, "skills.html", user=user, skills=rows, habits=habits, gaps=gaps)
+
+    @app.post("/skills/{skill_id}/back", include_in_schema=False)
+    async def back(request: Request, skill_id: str):
+        await h.read_form(request)
+        with tx(request) as conn:
+            _, user = h.require_user(request, conn)
+            go_back(conn, user, skill_id, client(request))
+        return h.redirect("/skills?msg=skill_back")
 
     @app.post("/skills/{skill_id}/forget", include_in_schema=False)
     async def forget(request: Request, skill_id: str):

@@ -30,7 +30,7 @@ from . import services as svc
 from .api import router as api_router
 from .sections_api import router as sections_api_router
 from . import sections_web
-from . import ears, clothes, helper, listen, push, skills, talk, today, twostep, voice
+from . import ears, clothes, helper, learning, listen, push, skills, talk, today, twostep, voice
 from ..desk import attention
 from ..desk import web as desk_web
 from ..sections.service import Deps, list_sections
@@ -81,6 +81,7 @@ MESSAGES = {
     "google_connected": "Google is connected. I can look, never change anything.",
     "google_disconnected": "Disconnected. I deleted what I read and told Google.",
     "skill_forgotten": "Forgotten.",
+    "skill_back": "The earlier version is back.",
     "mail_connected": "Connected. I can read it, never change it.",
     "mail_disconnected": "Disconnected. I deleted the password and the list.",
     "helper_named": "Got it. That's my name now.",
@@ -624,12 +625,14 @@ def create_app(settings: Settings | None = None, *, connect_fn=None, send_mail_f
     ears.register(app, templates, helpers)
     listen.register(app, templates, helpers)
     skills.register(app, helpers)
+    learning.register(app, helpers)
     return app
 
 
 ACTION_LABELS = {
     "google_connected": "Connected Google", "google_disconnected": "Disconnected Google",
     "helper_named": "Named the assistant", "clothes_chosen": "Chose the assistant's clothes",
+    "habit_learned": "Taught how they like to talk", "habit_forgotten": "Removed something learned from talking",
     "skill_added": "Taught a skill", "skill_changed": "Changed a skill", "skill_deleted": "Deleted a skill",
     "mail_connected": "Connected an inbox", "mail_disconnected": "Disconnected an inbox",
     "voice_learned": "Taught the assistant their voice", "voice_forgotten": "Deleted their voice",
