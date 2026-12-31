@@ -150,13 +150,14 @@ def cmd_mail_key(args, settings, conn) -> int:
 
 
 def cmd_voice_setup(args, settings, conn) -> int:
-    from .web import ears
+    from .web import ears, listen
     from .web.voice import VOICES, download
     name = args.voice or settings.voice_name
     if name not in VOICES:
         print(f"Choose one of: {', '.join(VOICES)}", file=sys.stderr)
         return 2
     print(f"Voice check ready: {ears.download()}")
+    print(f"Live listening ready: {listen.download()}")
     print(f"Voice ready: {download(name)}\nRestart the app to use it (VOICE_NAME={name}).")
     return 0
 

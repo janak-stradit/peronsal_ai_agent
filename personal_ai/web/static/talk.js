@@ -1,5 +1,6 @@
-/* The spoken conversation: listen, send the words, say the answer, listen again.
-   Listening is the browser's own; speaking is in voice.js. Where it can't listen, the same conversation works by typing. */
+/* The spoken conversation: listen, send the words, say the answer while it is still being written, listen again.
+   In English the server listens and the microphone stays on, so the person can interrupt (live.js); otherwise listening is
+   the browser's own. Speaking is in voice.js. Where it can't listen, the same conversation works by typing. */
 (function () {
   var $ = function (id) { return document.getElementById(id); }, body = document.body;
   var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -9,6 +10,8 @@
   var turn = 0, rec = null, quiet = 0, live = null, request = null;
   // Only the person's voice, when they taught it (see my-voice.js). Otherwise listening works as it always did.
   var picky = body.hasAttribute('data-only-me') && window.Ears && Ears.can, ears = false, ownTrack = true, ignored = 0, check = 0, calls = 0, excuse = '';
+  // Live listening. near: it is on in this call. queued: words that came while an answer was being worked on.
+  var near = false, queued = '', saying = null, idle = null;
   // The language we talk in, remembered on this device. English is in the person's own accent when the browser is set to one.
   var KEY = 'talk-language', code = 'en', lang = 'en-US';
   var HELLO = { hi: 'नमस्ते {n}! बताइए, क्या काम है?', gu: 'નમસ્તે {n}! કહો, શું કામ છે?', mr: 'नमस्कार {n}! बोला, काय काम आहे?', bn: 'নমস্কার {n}! বলুন, কী দরকার?',
@@ -39,7 +42,8 @@
     state = next; body.dataset.state = next;
     if (next === 'speaking') title = title || (pending ? 'Shall I?' : 'Here you go');
     $('status').textContent = title || WORDS[next][0];
-    $('hint').textContent = hint || (next === 'listening' && pending && pending.ready ? 'Say yes or no, or tell me what to change.' : WORDS[next][1]);
+    $('hint').textContent = hint || (next === 'listening' && pending && pending.ready ? 'Say yes or no, or tell me what to change.' : next === 'speaking' && near && Voice.own() ? 'Just talk to interrupt me.' : WORDS[next][1]);
+    if (near) hear();
     $('bird').disabled = next !== 'speaking';
     var inCall = talking && !typing, fresh = next === 'ready' && !history.length;
     body.toggleAttribute('data-asking', !!(pending && pending.ready) && /speaking|listening|typing/.test(next));
@@ -105,6 +109,39 @@
   }
 
   // ---------------------------------------------------------------- listening
+  function hear() {   // the microphone is off only when they muted it, or when our own voice would be heard as theirs
+    clearTimeout(idle);
+    Live.tell({ on: !muted && !typing && (state === 'listening' || state === 'thinking' || (state === 'speaking' && Voice.own())) });
+    if (state === 'listening') idle = setTimeout(function () { stop('paused'); }, 60000);   // nobody is talking: don't keep the microphone open
+  }
+  var ON = {
+    start: function () { clearTimeout(idle); if (state === 'speaking') Voice.duck(true); else if (state === 'listening') $('hint').textContent = 'Go on…'; },
+    sure: function () { if (state === 'speaking') interrupt(); },
+    nothing: function (d) {
+      Voice.duck(false);
+      if (state === 'listening') { set('listening', '', d.failed ? "I didn't catch that. Please say it again." : ''); }
+    },
+    heard: function (d) {
+      if (!talking || muted) return;
+      if (d.who === 'other' || d.who === 'both' || (d.who === 'unsure' && pending)) {
+        Voice.duck(false);
+        if (state === 'listening') set('listening', '', d.who === 'other' ? 'I heard someone else and ignored it. Go ahead.' : d.who === 'both' ? 'Someone else was talking too. Please say that again.' : 'That was too short to know it was you. Say a few more words, or use the buttons.');
+        return;
+      }
+      if (state === 'thinking') { more(d.text); return; }
+      if (state === 'speaking') interrupt();
+      said(d.text);
+    },
+    lost: function () { if (!talking) return; near = false; Live.close(); if (state === 'listening' || state === 'muted') { if (Recognition) listen(); else stop('paused'); } }
+  };
+  // They went on talking after we had started on an answer: take both parts together. A yes that is under way is never cut off.
+  function more(text) {
+    if (!request || request.fixed) { queued = (queued + ' ' + text).trim(); return; }
+    turn++; request.abort(); request = null;
+    var last = history.pop(), row = $('log').querySelector('.you:last-of-type'); if (row) row.remove();
+    state = 'listening'; said(((last && last.text) || '') + ' ' + text);
+  }
+
   function hush() { check++; if (ears) Ears.rest(); if (rec) { var r = rec; rec = null; r.onend = r.onresult = r.onerror = null; try { r.abort(); } catch (e) {} } forget(); }
 
   function listen() {
@@ -112,6 +149,9 @@
     if (muted) { set('muted'); return; }
     if (waiting.length) { say(waiting.shift(), false, 'en'); return; }
     hush();
+    if (queued) { var q = queued; queued = ''; state = 'listening'; said(q); return; }
+    if (near) { set('listening', '', excuse); excuse = ''; return; }
+    if (!Recognition) { stop('paused'); return; }
     var r = rec = new Recognition(), words = '', problem = '', sure = 0;
     r.lang = lang; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
     r.onresult = function (e) {
@@ -163,7 +203,27 @@
   }
 
   // ---------------------------------------------------------------- speaking
-  function silence() { Voice.stop(); }
+  function silence() { Voice.stop(); if (saying) { saying.end = null; saying = null; } }
+
+  // An answer that is still being written: each sentence is shown and read out as it comes.
+  function aloud(c) {
+    var p = add(el('p')), text = '', at = 0, rest = el('span', '', 'rest'), entry = { role: 'assistant', text: '' }, me = { said: false, entry: entry }, out;
+    p.lang = c; history.push(entry); hush();
+    function show() { rest.textContent = text.slice(at); p.replaceChildren(text.slice(0, at), rest); keepUp(); }
+    if (typing || !talking || (c !== 'en' && !Voice.has(tag(c)))) { at = Infinity; read = 1; }
+    else {
+      set('speaking'); read = 0;
+      out = Voice.open(function () { if (saying === me) saying = null; if (me.end) me.end(); }, tag(c), function (piece) {
+        var i = text.indexOf(piece, at); if (i < 0) return;
+        read = at / text.length; at = i + piece.length; show();
+      });
+    }
+    me.silent = !out;
+    me.add = function (s) { text += (text ? ' ' : '') + s; entry.text = text; show(); if (out) out.add(s); };
+    me.done = function (then) { me.end = then; if (out) out.end(); else { saying = null; then(); } };
+    me.cut = function () { if (out && at < text.length) { entry.text = at ? text.slice(0, at) + ' (interrupted)' : '(interrupted)'; } };
+    return saying = me;
+  }
 
   function say(text, aside, spoken) {  // spoken: the language of this answer, when it isn't the chosen one
     var c = spoken || code, p = add(el('p', text)); p.lang = c;
@@ -192,11 +252,17 @@
     form.append('pending', JSON.stringify(pending && pending.action)); form.append('undo', JSON.stringify(undo));
     pending = undo = null;  // each yes is used once, even if the call ends before the answer comes back
     if (ended) state = 'thinking'; else set('thinking');   // the list of what we did stays where it is
-    var mineToo = request = new AbortController();
+    var mineToo = request = new AbortController(); request.fixed = !!(asked || back);
+    var talk = null; form.append('stream', '1');
     var timer = setTimeout(function () { mineToo.abort(); }, 75000);
     fetch('/api/talk', { method: 'POST', body: form, signal: mineToo.signal }).then(function (r) {
       if (r.redirected) { location.href = '/login'; throw 0; }
       if (!/json/.test(r.headers.get('content-type') || '')) throw new Error('This page is out of date. Please reload it.');
+      if (r.ok && /ndjson/.test(r.headers.get('content-type'))) return lines(r, function (d) {
+        if (mine !== turn) return;
+        if (!talk) talk = aloud(code);
+        talk.add(d.say);
+      });
       return r.json().then(function (d) { return r.ok ? d : { say: d.detail || 'Something went wrong. Please try again.', keep: true }; });
     }).catch(function (e) {
       if (e === 0) return null;
@@ -214,11 +280,32 @@
       if (d.undone) did.forEach(function (x) { if (x.undo === back) x.gone = true; }); else if (d.done) did.push(d.done);
       if (d.note) { $('note').textContent = d.note; $('note').hidden = false; } else if (!keepNote) $('note').hidden = true;
       (d.runs || []).forEach(follow);
-      say(d.say, d.private, d.lang);
+      if (!talk) say(d.say, d.private, d.lang);
+      else {   // most of it has been read out already; what is left may be the app's own words, in another language
+        var left = d.rest === undefined ? d.say : d.rest, same = (d.lang || code) === code;
+        if (left && same) { talk.add(left); left = ''; }
+        if (state === 'speaking') set('speaking');
+        talk.done(function () { if (left) say(left, d.private, d.lang); else if (talking && !typing) listen(); else if (!ended) set(typing ? 'typing' : 'ready'); });
+      }
       if (ended) { wrapUp(); if (!d.undone) $('hint').textContent = d.say; }
       if (d.sources && d.sources.length) showSources(d.sources);
       keepUp();   // the card may have made it smaller
       if (typing) $('words').focus();
+    });
+  }
+
+  // Reads the answer line by line; the last line is the whole of it.
+  function lines(r, piece) {
+    var reader = r.body.getReader(), decode = new TextDecoder(), rest = '', last = null;
+    function take(line) { if (!line.trim()) return; var d = JSON.parse(line); if (d.say && !d.end) piece(d); else last = d; }
+    return reader.read().then(function next(x) {
+      rest += x.done ? '' : decode.decode(x.value, { stream: true });
+      var all = rest.split('\n'); rest = all.pop(); all.forEach(take);
+      if (!x.done) return reader.read().then(next);
+      take(rest);
+      if (last && last.login) { location.href = '/login'; throw 0; }
+      if (!last) throw new TypeError('cut off');
+      return last.end || { say: last.error, keep: true };
     });
   }
 
@@ -251,20 +338,32 @@
 
   // ---------------------------------------------------------------- buttons
   function stop(next, title, hint) {
-    talking = false; muted = false; quiet = 0; hush(); silence(); excuse = ''; calls++;
+    talking = false; muted = false; quiet = 0; hush(); silence(); excuse = queued = ''; calls++;
+    clearTimeout(idle); if (near || window.Live) { near = false; if (window.Live) Live.close(); }
     if (picky) { ears = false; Ears.close(); }  // also when it was still being switched on
     $('mute').setAttribute('aria-pressed', 'false'); $('mute').textContent = 'Mute';
     set(next || 'ready', title, hint);
   }
   function start(first) {  // first: an idea that was tapped, said for the person
-    if (!Recognition) { type(true, "This browser can't listen, so please type to me. Chrome, Edge and Safari can."); if (first) said(first); return; }
+    var live_ = window.Live && Live.can && body.hasAttribute('data-live') && code === 'en';
+    if (!Recognition && !live_) { type(true, "This browser can't listen, so please type to me. Chrome, Edge and Safari can."); if (first) said(first); return; }
     talking = true; typing = false; quiet = 0;
     if (state === 'blocked') $('card').replaceChildren();
-    var ready = Voice.unlock();   // on the tap itself: phones require that
+    var unlocked = Voice.unlock(), ready = unlocked;   // on the tap itself: phones require that
     var call = ++calls;
-    if (picky) {
+    if (live_) {
       set('thinking', 'One moment', "I'm turning on the microphone.");
-      ready = Promise.all([Ears.open(), ready]).then(function () { if (call === calls) { ears = true; Ears.rest(); } }, function (e) {
+      ready = Promise.all([Live.open(ON), ready]).then(function () { if (call === calls) near = true; }, function (e) {
+        if (call !== calls) return;
+        if (e && e.name === 'NotAllowedError') { stop('blocked'); return; }
+        if (e && e.name === 'NotFoundError') { stop('blocked', 'I can\'t find a microphone', 'Connect one, or type to me instead.'); return; }
+        if (!Recognition) { type(true, 'Listening isn\'t available right now, so please type to me.'); return; }
+        return picky ? others() : null;
+      });
+    } else if (picky) ready = others();
+    function others() {   // the browser listens, and the server only checks whose voice it is
+      set('thinking', 'One moment', "I'm turning on the microphone.");
+      return Promise.all([Ears.open(), unlocked]).then(function () { if (call === calls) { ears = true; Ears.rest(); } }, function (e) {
         if (call !== calls) return;
         if (e && e.name === 'NotAllowedError') { stop('blocked'); return; }
         $('note').textContent = "I can't check whose voice it is right now, so I may hear other people too."; $('note').hidden = false;
@@ -293,7 +392,12 @@
     if (!ask) return;
     history_.replaceState(null, '', '/talk'); type(true); $('words').value = ask.slice(0, 300); $('words').focus();
   })();
-  function interrupt() { if (state === 'speaking') { silence(); listen(); } }
+  function interrupt() {
+    if (state !== 'speaking') return;
+    if (saying) saying.cut();
+    if (request) { turn++; request.abort(); request = null; }   // the rest of an answer they don't want
+    silence(); listen();
+  }
   function cancel() {   // the words may already have reached the server, so say so when it was a yes
     if (!request) { stop('ready'); return; }
     turn++; request.abort(); request = null; $('card').replaceChildren();
@@ -301,7 +405,8 @@
     listen();
   }
   $('start').addEventListener('click', function () {
-    if (state === 'listening') { if (rec) try { rec.stop(); } catch (e) {} }
+    if (state === 'listening' && near) Live.tell({ done: true });
+    else if (state === 'listening') { if (rec) try { rec.stop(); } catch (e) {} }
     else if (state === 'speaking' && talking) interrupt();
     else if (state === 'thinking') cancel();
     else if (state === 'muted') $('mute').click();

@@ -1,0 +1,314 @@
+"""Live listening for the spoken conversation: the browser sends what the microphone hears, this server finds the words.
+
+It is what makes talking feel like talking. The microphone stays on, so the person can interrupt. The words are worked out
+during the first short pause, so they are ready when the turn ends, and a pause in the middle of a sentence gets more time.
+Sound is only held in memory until its turn is over, and it doesn't leave this server.
+
+Optional, like the voice (voice.py): pip install -r requirements-voice.txt && python -m personal_ai.cli voice-setup
+Everything runs on an ordinary processor through sherpa-onnx (Apache-2.0): Silero VAD (MIT) notices talking, Moonshine Base
+(MIT, English) writes it down. In other languages, or without the files, the browser's own listening is used.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import importlib.util
+import json
+import logging
+import re
+import tarfile
+import tempfile
+import threading
+import time
+import urllib.request
+from collections import defaultdict
+from pathlib import Path
+from types import SimpleNamespace
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from starlette.concurrency import run_in_threadpool
+
+from . import ears, talk
+from .runtime import tx
+from .voice import FOLDER
+
+log = logging.getLogger("personal_ai.web")
+RATE = 16000
+SOURCE = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models"
+VAD, VAD_DIGEST = "silero_vad.onnx", "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"
+WORDS = "sherpa-onnx-moonshine-base-en-quantized-2026-02-27"
+WORDS_DIGEST = "43232c1d13013d37317163baec3135bd771a186a4356f28c889bab453bb0e891"
+FILES = ("encoder_model.ort", "decoder_model_merged.ort", "tokens.txt")
+LANGUAGES = ("en",)
+
+# Seconds. A finished sentence is answered after TURN of silence; one that breaks off ("remind me to…") gets LONGER.
+PAUSE, TURN, LONGER, BEFORE, LONGEST = .25, .6, 1.2, .6, 30
+SURE = .5             # talking for this long over the assistant is an interruption, not a cough
+MAX_CALLS, MAX_MINUTES, MAX_FRAME = 3, 60, 16000   # open at once per person; per connection; bytes in one message
+UNFINISHED = re.compile(r"(?:,|\b(?:and|or|but|so|because|if|when|the|a|an|to|of|for|with|about|at|in|on|my|your|is|are|that|um|uh|er|like))[\s.…]*$", re.I)
+
+
+def patience(words: str) -> float:
+    """How much silence means that they are done, given what they said so far."""
+    return LONGER if UNFINISHED.search(words) else TURN
+
+
+class Listener:
+    """The two models. Shared by everybody; each conversation has its own Turns."""
+
+    def __init__(self, folder: Path = FOLDER):
+        self.vad, self.folder = folder / VAD, folder / WORDS
+        self._model, self._lock = None, threading.Lock()
+
+    @property
+    def ready(self) -> bool:
+        return self.vad.exists() and all((self.folder / f).exists() for f in FILES) and \
+            bool(importlib.util.find_spec("sherpa_onnx")) and bool(importlib.util.find_spec("websockets"))
+
+    def warm_up(self) -> None:
+        if self.ready and self._model is None:
+            threading.Thread(target=self._try_warm, name="listen", daemon=True).start()
+
+    def _try_warm(self) -> None:
+        try:
+            import numpy as np
+            self.words(np.zeros(RATE, "float32"))
+        except Exception:
+            log.exception("listening could not be loaded")
+
+    def words(self, sound) -> str:
+        import sherpa_onnx
+        with self._lock:
+            if self._model is None:
+                self._model = sherpa_onnx.OfflineRecognizer.from_moonshine_v2(
+                    encoder=str(self.folder / FILES[0]), decoder=str(self.folder / FILES[1]), tokens=str(self.folder / FILES[2]), num_threads=2)
+            stream = self._model.create_stream()
+            stream.accept_waveform(RATE, sound)
+            self._model.decode_stream(stream)
+            return " ".join(stream.result.text.split())
+
+    def talking(self):
+        """A function that takes sound and says whether somebody is talking."""
+        import sherpa_onnx
+        c = sherpa_onnx.VadModelConfig()
+        c.silero_vad.model, c.silero_vad.threshold = str(self.vad), .5
+        c.silero_vad.min_speech_duration, c.silero_vad.min_silence_duration = .1, .1
+        c.sample_rate, c.num_threads = RATE, 1
+        detector = sherpa_onnx.VoiceActivityDetector(c, buffer_size_in_seconds=LONGEST + 5)
+
+        def now(sound) -> bool:
+            detector.accept_waveform(sound)
+            while not detector.empty():
+                detector.pop()
+            return detector.is_speech_detected()
+        return now
+
+
+class Turns:
+    """Decides when somebody started talking, paused, and is done. No models here, only counting.
+
+    feed() returns what happened: "start", "sure" (talking for a while), "pause" (work out the words now) and "end".
+    After "pause" the words are awaited: the turn doesn't end before decided() was called."""
+
+    def __init__(self, talking):
+        self.talking, self.before, self.parts = talking, [], []
+        self.on, self.size, self.silence, self.need, self.known, self.sure, self.full, self.number = False, 0, 0.0, TURN, False, False, False, 0
+
+    def feed(self, sound) -> list[str]:
+        seconds, out = len(sound) / RATE, []
+        now = self.talking(sound)
+        if not self.on:
+            self.before.append(sound)
+            while sum(map(len, self.before)) > BEFORE * RATE + len(sound):
+                self.before.pop(0)
+            if not now:
+                return out
+            self.on, self.parts, self.before = True, self.before, []
+            self.size, self.silence, self.known, self.sure, self.full = sum(map(len, self.parts)), 0.0, False, False, False
+            self.number += 1
+            self.began = self.size - len(sound)
+            return ["start"]
+        if self.full:                        # they have talked for very long: answer what we have
+            return ["end"] if self.known else []
+        self.parts.append(sound)
+        self.size += len(sound)
+        if self.size >= LONGEST * RATE:
+            self.full, self.known = True, False
+            self.number += 1
+            return ["pause"]
+        if now:
+            if self.silence >= PAUSE:        # they went on: the words worked out for the pause are only the first half
+                self.known = False
+                self.number += 1
+            self.silence = 0.0
+            if not self.sure and self.size - self.began >= SURE * RATE:
+                self.sure = True
+                out.append("sure")
+        else:
+            was, self.silence = self.silence, self.silence + seconds
+            if was < PAUSE <= self.silence:
+                out.append("pause")
+        if self.known and self.silence >= self.need:
+            out.append("end")
+        return out
+
+    def decided(self, number: int, need: float) -> bool:
+        """The words of that pause are known. False when the person has gone on talking since."""
+        if number != self.number or not self.on:
+            return False
+        self.known, self.need = True, need
+        return True
+
+    def sound(self):
+        import numpy as np
+        return np.concatenate(self.parts) if self.parts else np.zeros(0, "float32")
+
+    def clear(self) -> None:
+        self.on, self.parts, self.before, self.known, self.silence = False, [], [], False, 0.0
+        self.number += 1
+
+
+def _unpack(file: Path, folder: Path) -> None:
+    """Only the three files we know, whatever else is in there."""
+    folder.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(file) as t:
+        for m in t:
+            name = Path(m.name).name
+            if m.isfile() and name in FILES:
+                (folder / name).write_bytes(t.extractfile(m).read())
+
+
+def _fetch(name: str, digest: str, target: Path) -> Path:
+    seen = hashlib.sha256()
+    with urllib.request.urlopen(f"{SOURCE}/{name}", timeout=60) as r, target.open("wb") as f:
+        while block := r.read(1 << 20):
+            f.write(block)
+            seen.update(block)
+    if seen.hexdigest() != digest:
+        target.unlink()
+        raise RuntimeError("The listening file isn't the one expected, so it was thrown away.")
+    return target
+
+
+def download(folder: Path = FOLDER) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        _fetch(VAD, VAD_DIGEST, Path(tmp) / VAD).replace(folder / VAD)
+        _unpack(_fetch(WORDS + ".tar.bz2", WORDS_DIGEST, Path(tmp) / "words"), folder / WORDS)
+    return folder / WORDS
+
+
+def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
+    listener = app.state.listener = Listener()
+    templates.env.globals["live_ears"] = lambda: app.state.listener.ready
+    open_now: dict = defaultdict(int)
+
+    def person(ws: WebSocket):
+        """(user, their voice or None), or None when this isn't a signed-in person on our own page."""
+        origin = urlsplit(ws.headers.get("origin") or "").netloc
+        if not origin or origin != ws.headers.get("host"):
+            return None                      # a WebSocket is not covered by the same-origin rule, so other sites are kept out here
+        with tx(ws) as conn:
+            auth = h.current(ws, conn)
+            if auth is None:
+                return None
+            return auth[1], ears.known(conn, auth[1]["id"]) if app.state.ears.ready else None
+
+    @app.websocket("/api/talk/listen")
+    async def listen(ws: WebSocket):
+        who = await run_in_threadpool(person, ws)
+        if who is None or not app.state.listener.ready:
+            await ws.close(4401 if who is None else 4404)
+            return
+        user, voice = who
+        if open_now[user["id"]] >= MAX_CALLS:
+            await ws.close(4429)
+            return
+        open_now[user["id"]] += 1
+        jobs: set[asyncio.Task] = set()
+        try:
+            await ws.accept()
+            talk.wake(app)
+            await converse(ws, voice, jobs)
+        except WebSocketDisconnect:
+            pass
+        finally:
+            for j in jobs:
+                j.cancel()
+            open_now[user["id"]] -= 1
+            if not open_now[user["id"]]:
+                del open_now[user["id"]]
+
+    async def converse(ws: WebSocket, voice: bytes | None, jobs: set) -> None:
+        import numpy as np
+        turns = Turns(await run_in_threadpool(app.state.listener.talking))
+        until, on, found = time.monotonic() + MAX_MINUTES * 60, True, {}
+        await ws.send_json({"t": "ready"})
+
+        def work_out(sound) -> dict:
+            words = app.state.listener.words(sound)
+            if not re.search(r"\w", words):
+                return {"text": "", "who": "me"}
+            return {"text": words, "who": app.state.ears.who_said(voice, sound, RATE) if voice else "me"}
+
+        async def pause(number: int, sound) -> None:
+            try:
+                out = await run_in_threadpool(work_out, sound)
+            except Exception:
+                log.exception("the words could not be worked out")
+                out = {"text": "", "who": "me", "failed": True}
+            if turns.decided(number, patience(out["text"])):
+                found.clear()
+                found.update(out)
+
+        def start_pause():
+            job = asyncio.create_task(pause(turns.number, turns.sound()))
+            jobs.add(job)
+            job.add_done_callback(jobs.discard)
+            return job
+
+        async def finish() -> None:
+            out = dict(found)
+            turns.clear()
+            await ws.send_json({"t": "heard", **out} if out.get("text") else {"t": "nothing", **({"failed": True} if out.get("failed") else {})})
+
+        while time.monotonic() < until:
+            m = await ws.receive()
+            if m["type"] == "websocket.disconnect":
+                return
+            if m.get("bytes") is not None:
+                data = m["bytes"]
+                if len(data) > MAX_FRAME or len(data) % 2:
+                    await ws.close(1009)
+                    return
+                if not on or not data:
+                    continue
+                for event in turns.feed(np.frombuffer(data, "<i2").astype("float32") / 32768):
+                    if event == "pause":
+                        start_pause()
+                    elif event == "end":
+                        await finish()
+                    else:
+                        await ws.send_json({"t": event})
+                continue
+            try:
+                told = json.loads(m.get("text") or "{}")
+            except ValueError:
+                continue
+            if not isinstance(told, dict):
+                continue
+            if "on" in told and bool(told["on"]) != on:
+                on = bool(told["on"])
+                turns.clear()
+            if told.get("done"):             # the person pressed "I'm done"
+                if turns.on:
+                    turns.number += 1        # what is being worked out for an earlier pause doesn't count any more
+                    await start_pause()
+                    await finish()
+                else:
+                    await ws.send_json({"t": "nothing"})
+        await ws.close(1000)
+
+    if app.state.settings.voice_warm_up:
+        listener.warm_up()

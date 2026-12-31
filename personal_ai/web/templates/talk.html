@@ -14,9 +14,10 @@
   <script src="/static/app.js" defer></script>
   <script src="/static/voice.js" defer></script>
   {% if only_me %}<script src="/static/ears.js" defer></script>{% endif %}
+  {% if live_ears() %}<script src="/static/live.js" defer></script>{% endif %}
   <script src="/static/talk.js" defer></script>
 </head>
-<body class="app talk" data-state="ready" data-name="{{ first_name }}"{% if own_voice() %} data-own-voice{% endif %}{% if only_me %} data-only-me{% endif %}>
+<body class="app talk" data-state="ready" data-name="{{ first_name }}"{% if own_voice() %} data-own-voice{% endif %}{% if only_me %} data-only-me{% endif %}{% if live_ears() %} data-live{% endif %}>
 <section class="room">
   <header class="talk-head">
     <a href="/dashboard">{{ icon("arrow-left") }}Today</a>
@@ -37,7 +38,7 @@
   <div class="log" id="log" role="log" aria-label="Conversation" tabindex="0"></div>
   <div id="card"></div>
   <p class="talk-note" id="note" hidden></p>
-  <p class="small" id="privacy">Your browser may send your voice to its maker to understand it. <button type="button" id="more">What happens to my voice?</button></p>
+  <p class="small" id="privacy">{% if live_ears() %}In English, your voice stays in this app. In other languages, your browser{% else %}Your browser{% endif %} may send your voice to its maker to understand it. <button type="button" id="more">What happens to my voice?</button></p>
   <div id="did" hidden><ul></ul><p>I don't keep what we said. Only what you asked me to set up stays.</p></div>
 </main>
 <footer class="talk-foot">
@@ -57,8 +58,9 @@
 </footer>
 <dialog class="voice-note" id="voiceNote" aria-labelledby="voiceTitle">
   <h2 id="voiceTitle">What happens to your voice</h2>
-  <p>To understand you, your browser may send your voice to its maker, such as Google or Apple. In languages other than English it may also send my answers there, to read them out.</p>
-  <p>{% if only_me %}I use the sound only to check that it's you, then throw it away.{% else %}I only receive the words.{% endif %} I don't store the conversation.</p>
+  {% if live_ears() %}<p>When we talk English, I turn your voice into words myself and then throw the sound away. Only the words go to the AI that answers you.</p>{% endif %}
+  <p>{% if live_ears() %}In other languages, or if my own listening isn't available,{% else %}To understand you,{% endif %} your browser may send your voice to its maker, such as Google or Apple. In languages other than English it may also send my answers there, to read them out.</p>
+  <p>{% if live_ears() %}{% if only_me %}I also check that it's you.{% endif %}{% elif only_me %}I use the sound only to check that it's you, then throw it away.{% else %}I only receive the words.{% endif %} I don't store the conversation.</p>
   {% if own_ears() %}<p><a href="/my-voice">{{ "I only listen to your voice" if only_me else "Noisy around you? Let me listen only to your voice" }}</a></p>{% endif %}
   <form method="dialog"><button class="btn-main">OK</button></form>
 </dialog>

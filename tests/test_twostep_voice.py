@@ -134,7 +134,7 @@ class Router(unittest.TestCase):
             for status, text, falls_back in ((429, "No hosted capacity is currently available", True), (403, "type: unsupported_client", True),
                                              (429, "too many requests", False), (401, "bad key", False), (402, "no credit", False)):
                 RouterClient._unavailable.clear()
-                with mock.patch.object(c, "_send", side_effect=lambda p: send(p, ZerouterError(status, text))):
+                with mock.patch.object(c, "_send", side_effect=lambda p, on_text=None: send(p, ZerouterError(status, text))):
                     if falls_back:
                         self.assertEqual(c.complete({"model": "a"}), "b")
                         sent.clear()
@@ -147,7 +147,7 @@ class Router(unittest.TestCase):
     def test_settings_when_only_the_key_is_given(self):
         with mock.patch.dict(os.environ, {"LLM_PROVIDER": "zerouter", "ZEROUTER_LLM_MODEL": "", "ZEROUTER_API_BASE": ""}):
             s = load_settings()
-        self.assertEqual((s.model_filter, s.model_writer, s.zerouter_api_base), ("gpt-6-sol", "gpt-6-sol", "https://api.zerouter.ai/v1"))
+        self.assertEqual((s.model_filter, s.model_writer, s.zerouter_api_base), ("gpt-6.2-sol", "gpt-6.2-sol", "https://api.zerouter.ai/v1"))
 
 
 if __name__ == "__main__":

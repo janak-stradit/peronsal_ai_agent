@@ -1,8 +1,8 @@
 /* Speaking. The assistant's own voice from the server when it is set up, else the most natural one the device has.
-   Voice.speak(text, done) reads it out; Voice.stop() ends it; Voice.unlock() must run on a tap (phones require that). */
+   Voice.speak(text, done) reads it out; Voice.open(done) does so for an answer that is still being written; Voice.stop() ends it; Voice.unlock() must run on a tap (phones require that). */
 (function () {
   var own = !!(document.body && document.body.hasAttribute('data-own-voice')), synth = window.speechSynthesis;
-  var Ctx = window.AudioContext || window.webkitAudioContext, ctx = null, turn = 0, source = null, loads = null;
+  var Ctx = window.AudioContext || window.webkitAudioContext, ctx = null, gain = null, turn = 0, source = null, loads = null;
   var lang = /^en\b/i.test(navigator.language || '') ? navigator.language : 'en-US';
 
   // Sentences, joined so that no piece is very short: a voice needs a few words to sound natural.
@@ -40,58 +40,71 @@
   }
 
   function speak(text, done, tag, reading) {  // reading(piece): called as each piece begins
+    var out = open(done, tag, reading);
+    pieces(text).forEach(out.add); out.end();
+  }
+
+  // For an answer that is still being written: add() each sentence as it comes, then end().
+  function open(done, tag, reading) {
     stop();
     tag = tag && !/^en/.test(tag) ? tag : lang;
-    var mine = turn, list = pieces(text), i = 0;
-    function finish() { if (mine === turn && done) done(); }
-
-    function device() {  // one piece at a time, with a timer for browsers that never report the end
-      if (mine !== turn) return;
-      if (!synth) { setTimeout(finish, 1200); return; }
-      if (i >= list.length) { finish(); return; }
+    var mine = turn, list = [], sounds = [], i = 0, ended = false, busy = false, patience = null;
+    var device = !own || !/^en/i.test(tag) || !ctx || ctx.state !== 'running';
+    if (!device) loads = new AbortController();
+    function fetchPiece(n) { if (n < list.length && !sounds[n]) { sounds[n] = load(list[n], loads.signal); sounds[n].catch(function () {}); } }
+    function go() {
+      if (mine !== turn || busy) return;
+      if (i >= list.length) { if (ended) { ended = false; if (done) done(); } return; }
+      busy = true;
+      if (device) byDevice(); else byServer();
+    }
+    function byDevice() {  // one piece at a time, with a timer for browsers that never report the end
+      if (!synth) { i = list.length; setTimeout(function () { busy = false; go(); }, 1200); return; }
       var part = list[i++]; if (reading) reading(part);
       var over = false, u = Voice.last = new SpeechSynthesisUtterance(part), v = best(tag), timer;
-      var go = function () { if (!over) { over = true; clearTimeout(timer); device(); } };
+      var next = function () { if (!over) { over = true; clearTimeout(timer); busy = false; go(); } };
       if (v) u.voice = v;
-      u.lang = v ? v.lang : tag; u.onend = u.onerror = go;
-      timer = setTimeout(go, 3000 + part.length * 130);
+      u.lang = v ? v.lang : tag; u.onend = u.onerror = next;
+      timer = setTimeout(next, 3000 + part.length * 130);
       synth.speak(u);
     }
-
-    if (!own || !/^en/i.test(tag) || !ctx || ctx.state !== 'running') { device(); return; }
-    loads = new AbortController();
-    var signal = loads.signal, patience = null;
-    var fetchPiece = function (n) { var p = n < list.length ? load(list[n], signal) : null; if (p) p.catch(function () {}); return p; };
-    var next = fetchPiece(0);
-    (function play() {
-      if (mine !== turn) return;
-      if (!next) { finish(); return; }
-      var gaveUp = false, now = next;
-      patience = setTimeout(function () { gaveUp = true; if (mine === turn) { loads.abort(); own = false; device(); } }, 12000);
-      now.then(function (sound) {
+    function byServer() {
+      var n = i, gaveUp = false; fetchPiece(n);
+      var other = function () { gaveUp = true; clearTimeout(patience); if (mine === turn) { device = true; byDevice(); } };
+      patience = setTimeout(function () { own = false; if (mine === turn) loads.abort(); other(); }, 12000);
+      sounds[n].then(function (sound) {
         clearTimeout(patience);
         if (gaveUp || mine !== turn) return;
-        if (reading) reading(list[i]);
-        i++; next = fetchPiece(i);   // the next piece is made while this one plays
-        source = ctx.createBufferSource(); source.buffer = sound; source.connect(ctx.destination);
-        source.onended = function () { setTimeout(play, 90); };
+        if (reading) reading(list[n]);
+        i++; fetchPiece(i);   // the next piece is made while this one plays
+        source = ctx.createBufferSource(); source.buffer = sound; source.connect(gain);
+        source.onended = function () { setTimeout(function () { busy = false; go(); }, 90); };
         source.start();
-      }, function () { clearTimeout(patience); if (!gaveUp && mine === turn) device(); });
-    })();
+      }, function () { if (!gaveUp) other(); });
+    }
+    return {
+      add: function (piece) { if (mine !== turn) return; list.push(piece); if (!device && list.length - 1 <= i) fetchPiece(list.length - 1); go(); },
+      end: function () { ended = true; go(); }
+    };
   }
+
+  // Quieter while somebody seems to be interrupting, until it is clear that they are.
+  function duck(on) { if (gain) gain.gain.setTargetAtTime(on ? .2 : 1, ctx.currentTime, .03); }
 
   function stop() {
     turn++;
     if (loads) { loads.abort(); loads = null; }
     if (source) { source.onended = null; try { source.stop(); } catch (e) {} source = null; }
     if (synth) synth.cancel();
+    duck(false);
   }
 
   function unlock() {
     if (own && Ctx && synth) synth.speak(new SpeechSynthesisUtterance(''));  // for languages the server's voice can't speak
-    if (own && Ctx) { ctx = ctx || new Ctx(); return ctx.state === 'running' ? Promise.resolve() : ctx.resume().catch(function () {}); }
+    if (own && Ctx) { if (!ctx) { ctx = new Ctx(); gain = ctx.createGain(); gain.connect(ctx.destination); } return ctx.state === 'running' ? Promise.resolve() : ctx.resume().catch(function () {}); }
     if (synth) synth.speak(new SpeechSynthesisUtterance(''));
     return Promise.resolve();
   }
-  var Voice = window.Voice = { speak: speak, stop: stop, unlock: unlock, can: !!synth || (own && !!Ctx), pieces: pieces, has: function (tag) { return !!best(tag); } };
+  var Voice = window.Voice = { speak: speak, open: open, duck: duck, stop: stop,
+    own: function () { return own && !!ctx && ctx.state === 'running'; }, unlock: unlock, can: !!synth || (own && !!Ctx), pieces: pieces, has: function (tag) { return !!best(tag); } };
 })();

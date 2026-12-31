@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -127,15 +128,18 @@ class _Messages:
     def __init__(self, client: "ZerouterClient"):
         self._client = client
 
-    def create(self, **params) -> NS:
-        return self._client.complete(params)
+    def create(self, *, on_text=None, **params) -> NS:
+        """on_text(words): called with each bit of the answer as it is written, for somebody who is listening."""
+        return self._client.complete(params, on_text) if on_text else self._client.complete(params)
 
 
-BACKUP_FOR = 300  # seconds to stay with the backup before trying the chosen model again
+_open = threading.local()   # one kept connection for each worker
+BACKUP_FOR = 1800  # seconds before a model that was refused is tried again: each try costs somebody a second or two
 # ZeRouter's published rates (Dec 2026), USD per 1M tokens. It lists no cache rates: cached input is counted at the full rate.
-ROUTER_PRICES = {"gpt-6-sol": (0.11, 0.57), "gemini-4-hydrogen": (0.34, 1.68), "claude-opus-5-6": (1.11, 5.57), "claude-opus-5-5": (1.11, 5.57), "claude-sonnet-5-6": (0.56, 2.78),
+ROUTER_PRICES = {"gpt-6-sol": (0.11, 0.57), "gpt-6.2-sol": (0.11, 0.57), "gemini-4-hydrogen": (0.34, 1.68), "gemini-helium-low": (0.34, 1.68), "claude-opus-5-6": (1.11, 5.57), "claude-opus-5-5": (1.11, 5.57), "claude-sonnet-5-6": (0.56, 2.78),
                  "claude-sonnet-5-5": (0.56, 2.78)}
-DEFAULT_MODEL = "gpt-6-sol"
+DEFAULT_MODEL = "gpt-6.2-sol"
+BACKUPS = "gpt-6.2-sol,gemini-helium-low,gpt-6-sol,gemini-4-hydrogen"   # tried in this order; from two makers, because one can be out altogether
 
 
 def speaks_anthropic(model: str) -> bool:
@@ -144,8 +148,10 @@ def speaks_anthropic(model: str) -> bool:
 
 def _refused(error: Exception) -> bool:
     """This model can't be had now, though the key and the request are fine."""
+    body = str(error)
     status = getattr(error, "status", None) or getattr(error, "status_code", None)
-    return status == 404 or (status == 429 and "capacity" in str(error)) or (status == 403 and "unsupported_client" in str(error))
+    return status == 404 or (status == 429 and "capacity" in body) or (status == 403 and "unsupported_client" in body) or \
+        (status == 400 and "model_not_found" in body) or (status == 503 and "new_api_error" in body)
 
 
 class RouterClient:
@@ -155,7 +161,7 @@ class RouterClient:
         if not api_key:
             raise ValueError("ZEROUTER_API_KEY is not set")
         import anthropic
-        self.backup = backup
+        self.backups = [m.strip() for m in backup.split(",") if m.strip()]
         self._how = {"api_key": api_key, "base_url": base_url, "backup": backup, "timeout": timeout, "max_retries": max_retries}
         # The SDK adds /v1 itself. ZeRouter reads the key as a bearer token; X-Api-Key is removed so that an
         # ANTHROPIC_API_KEY in the environment is never sent to ZeRouter.
@@ -169,23 +175,73 @@ class RouterClient:
 
     _unavailable: dict[str, float] = {}  # model -> when it was last refused; shared, because each request makes a client
 
-    def complete(self, params: dict):
-        model = params["model"]
-        if not self.backup or model == self.backup:
-            return self._send(params)
-        if time.monotonic() - self._unavailable.get(model, -BACKUP_FOR) < BACKUP_FOR:
-            return self._send({**params, "model": self.backup})
-        try:
-            return self._send(params)
-        except Exception as e:
-            if not _refused(e):
-                raise
-            log.warning("ZeRouter: %s is not available (%s), using %s", model, str(e)[:160], self.backup)
-            self._unavailable[model] = time.monotonic()
-            return self._send({**params, "model": self.backup})
+    def complete(self, params: dict, on_text=None):
+        """The chosen model, else the first backup that can be had. Once words have been handed on, no other model starts again."""
+        models = list(dict.fromkeys([params["model"], *self.backups]))
+        now = time.monotonic()
+        able = [m for m in models if now - self._unavailable.get(m, -BACKUP_FOR) >= BACKUP_FOR] or models
+        begun = []
 
-    def _send(self, params: dict):
-        return self.claude.messages.create(**params) if speaks_anthropic(params["model"]) else self.other.complete(params)
+        def heard(words):
+            begun.append(1)
+            on_text(words)
+
+        for model in able:
+            try:
+                return self._send({**params, "model": model}, heard if on_text else None)
+            except Exception as e:
+                last = model == able[-1]
+                # Somebody is listening: a model that says nothing in time is passed over like one that is refused.
+                slow = on_text and isinstance(getattr(e, "reason", e), TimeoutError)
+                if last or begun or not (_refused(e) or slow):
+                    raise
+                log.warning("ZeRouter: %s is not available (%s), trying another", model, str(e)[:160])
+                self._unavailable[model] = time.monotonic()
+        raise AssertionError("unreachable")
+
+    def _send(self, params: dict, on_text=None):
+        if not speaks_anthropic(params["model"]):
+            return self.other.complete(params, on_text)
+        if not on_text:
+            return self.claude.messages.create(**params)
+        return stream_claude(self.claude.messages, params, on_text)
+
+
+def stream_claude(messages, params: dict, on_text):
+    with messages.stream(**params) as answer:
+        for words in answer.text_stream:
+            on_text(words)
+        return answer.get_final_message()
+
+
+def _joined(lines, on_text) -> dict:
+    """The pieces of a streamed answer, put together as one that came whole."""
+    text, calls, finish, refusal, whole = [], {}, None, "", {}
+    for raw in lines:
+        line = raw.decode("utf-8", errors="replace").strip()
+        if not line.startswith("data:") or line[5:].strip() == "[DONE]":
+            continue
+        piece = json.loads(line[5:])
+        if piece.get("error"):
+            raise ZerouterError(502, json.dumps(piece["error"]))
+        whole.update({k: piece[k] for k in ("id", "model", "usage") if piece.get(k)})
+        for choice in piece.get("choices") or []:
+            d = choice.get("delta") or {}
+            finish = choice.get("finish_reason") or finish
+            refusal += d.get("refusal") or ""
+            if d.get("content"):
+                text.append(d["content"])
+                on_text(d["content"])
+            for c in d.get("tool_calls") or []:
+                call = calls.setdefault(c.get("index", 0), {"id": "", "function": {"name": "", "arguments": ""}})
+                call["id"] = c.get("id") or call["id"]
+                f = c.get("function") or {}
+                call["function"]["name"] += f.get("name") or ""
+                call["function"]["arguments"] += f.get("arguments") or ""
+    if finish is None:
+        raise ZerouterError(502, "the answer broke off")
+    return {**whole, "choices": [{"finish_reason": finish, "message": {
+        "content": "".join(text), "refusal": refusal or None, "tool_calls": [calls[k] for k in sorted(calls)]}}]}
 
 
 class ZerouterClient:
@@ -197,7 +253,33 @@ class ZerouterClient:
         self.send_effort = True  # switched off if the endpoint rejects reasoning_effort
         self.messages = _Messages(self)
 
-    def _post(self, path: str, body: dict) -> dict:
+    def _live(self, path: str, body: dict, on_text) -> dict:
+        """The answer as it is written, over a connection that stays open: opening one each time costs a listener half a second."""
+        import requests
+        how = {"json": body, "stream": True, "timeout": (5, self.timeout), "allow_redirects": False,
+               "headers": {"Authorization": f"Bearer {self.api_key}", "User-Agent": "personal-ai/0.1"}}
+        if not hasattr(_open, "line"):
+            _open.line = requests.Session()
+            _open.line.trust_env = False     # no other login from a .netrc file
+        try:
+            try:
+                r = _open.line.post(f"{self.base_url}{path}", **how)
+            except requests.Timeout:
+                raise
+            except requests.ConnectionError:   # it was closed at the other end while nobody was talking
+                r = _open.line.post(f"{self.base_url}{path}", **how)
+            with r:
+                if r.status_code != 200:
+                    raise ZerouterError(r.status_code, r.text)
+                return _joined(r.iter_lines(chunk_size=None), on_text)
+        except requests.Timeout as e:
+            raise TimeoutError(str(e)) from None
+        except requests.ConnectionError as e:  # also when it goes silent in the middle
+            raise (TimeoutError if "timed out" in str(e).lower() else ZerouterError(502, "the connection was lost")) from None
+
+    def _post(self, path: str, body: dict, on_text=None) -> dict:
+        if on_text:
+            return self._live(path, body, on_text)
         req = urllib.request.Request(
             f"{self.base_url}{path}", data=json.dumps(body).encode("utf-8"), method="POST",
             headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json",
@@ -218,13 +300,14 @@ class ZerouterClient:
                 time.sleep(2 ** attempt * 2)
         raise AssertionError("unreachable")
 
-    def complete(self, params: dict) -> NS:
+    def complete(self, params: dict, on_text=None) -> NS:
+        extra = {"stream": True, "stream_options": {"include_usage": True}} if on_text else {}
         try:
-            data = self._post("/chat/completions", to_openai(params, send_effort=self.send_effort))
+            data = self._post("/chat/completions", {**to_openai(params, send_effort=self.send_effort), **extra}, on_text)
         except ZerouterError as e:
             if e.status == 400 and self.send_effort and "reasoning" in e.body.lower():
                 self.send_effort = False
-                data = self._post("/chat/completions", to_openai(params, send_effort=False))
+                data = self._post("/chat/completions", {**to_openai(params, send_effort=False), **extra}, on_text)
             else:
                 raise
         return from_openai(data, params["model"])

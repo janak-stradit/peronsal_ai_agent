@@ -181,10 +181,11 @@ class WithModel(TalkBase):
         self.assertIn("Atlantis", self.say("weather in Atlantis")["say"])
         self.assertTrue(all(c["messages"][-1]["content"][0]["is_error"] for c in llm.talks[1:]))
 
-    def test_falls_back_when_claude_is_unavailable(self):
-        self.script(TypeError("Could not resolve authentication method"))
-        a = self.say("cricket news every morning")
-        self.assertEqual((a["card"]["title"], a["note"]), ("Cricket news", talk.NOTE))
+    def test_says_so_when_no_ai_can_be_had(self):
+        self.script("Same here!", TypeError("Could not resolve authentication method"))
+        self.assertEqual(self.say("I'm getting bored")["say"], "Same here!")
+        a = self.say("I'm getting bored")                    # no list of things one can say: that isn't a conversation
+        self.assertEqual((a["say"], a.get("card"), a.get("note")), (talk.LOST, None, None))
         self.script(RefusalError("m", "general_harms", "no"))
         self.assertIn("can't help", self.say("something bad")["say"])
 

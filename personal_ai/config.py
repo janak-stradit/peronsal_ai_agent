@@ -42,7 +42,7 @@ class Settings:
     zerouter_api_key: str = ""
     zerouter_api_base: str = "https://api.zerouter.ai/v1"
     zerouter_model: str = ""
-    zerouter_backup: str = "gpt-6-sol"         # used when the chosen model is refused or has no capacity
+    zerouter_backup: str = ""                  # used in this order when the chosen model is refused or has no capacity
     zerouter_private: bool = False             # may what is on the desk (memory, promises, messages) go through it?
     zerouter_price_in: float | None = None     # USD per 1M input tokens, for the cost ledger
     zerouter_price_out: float | None = None    # USD per 1M output tokens
@@ -103,7 +103,7 @@ def _float(value: str | None) -> float | None:
 
 
 def load_settings() -> Settings:
-    from .zerouter import DEFAULT_MODEL
+    from .zerouter import BACKUPS, DEFAULT_MODEL
     load_dotenv()
     e = os.environ.get
     provider = e("LLM_PROVIDER", "anthropic").lower()
@@ -123,7 +123,7 @@ def load_settings() -> Settings:
         zerouter_api_key=e("ZEROUTER_API_KEY", ""),
         zerouter_api_base=e("ZEROUTER_API_BASE") or "https://api.zerouter.ai/v1",
         zerouter_model=zr_model,
-        zerouter_backup=e("ZEROUTER_BACKUP_MODEL") or DEFAULT_MODEL,
+        zerouter_backup=e("ZEROUTER_BACKUP_MODEL") or BACKUPS,
         zerouter_private=_bool(e("ZEROUTER_PRIVATE"), False),
         zerouter_price_in=_float(e("ZEROUTER_PRICE_IN_PER_M")),
         zerouter_price_out=_float(e("ZEROUTER_PRICE_OUT_PER_M")),

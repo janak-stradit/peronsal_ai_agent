@@ -1,3 +1,4 @@
-# The assistant's natural voice, and the check for whose voice it hears (both optional). Then: python -m personal_ai.cli voice-setup
+# The assistant's natural voice, live listening, and the check for whose voice it hears (all optional). Then: python -m personal_ai.cli voice-setup
 piper-tts>=1.9,<2
 sherpa-onnx>=2.0,<3
+websockets>=14     # the microphone's sound comes in over a WebSocket

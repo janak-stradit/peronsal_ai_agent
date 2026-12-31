@@ -113,11 +113,12 @@ class LLM:
 
     def create(self, *, model: str, messages: list[dict], max_tokens: int = 16000,
                system: str | list | None = None, tools: list | None = None,
-               output_config: dict | None = None, use_fallbacks: bool = False) -> CallResult:
+               output_config: dict | None = None, use_fallbacks: bool = False, on_text=None) -> CallResult:
         """One logical call. Resumes pause_turn, raises RefusalError on a refusal.
 
         use_fallbacks: server-side refusal fallback (`fallbacks: "default"`); applied only on the
         Claude API, the one provider where it is documented. Never for Haiku (it has none).
+        on_text(words): called while the answer is being written, for somebody who is listening.
         """
         params: dict[str, Any] = {"model": self.model_id(model), "max_tokens": max_tokens,
                                   "messages": list(messages)}
@@ -130,7 +131,13 @@ class LLM:
 
         fallback = (use_fallbacks and self.settings.llm_provider == "anthropic"
                     and not model.startswith("claude-haiku"))
-        if fallback:
+        if on_text and self.settings.llm_provider == "zerouter":
+            send = lambda p: self.client.messages.create(on_text=on_text, **p)  # noqa: E731
+        elif on_text:
+            from .zerouter import stream_claude
+            send = lambda p: stream_claude(self.client.beta.messages if fallback else self.client.messages,  # noqa: E731
+                                           {**p, **({"betas": [FALLBACK_BETA], "fallbacks": "default"} if fallback else {})}, on_text)
+        elif fallback:
             send = lambda p: self.client.beta.messages.create(betas=[FALLBACK_BETA], fallbacks="default", **p)  # noqa: E731
         else:
             send = lambda p: self.client.messages.create(**p)  # noqa: E731

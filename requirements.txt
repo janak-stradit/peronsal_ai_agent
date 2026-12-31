@@ -12,3 +12,4 @@ openpyxl          # team weekly report: read uploaded Excel sheets
 reportlab         # proposal PDFs (docs/build_pdfs.py)
 # For LLM_PROVIDER=aws:  pip install "anthropic[aws]"
 cryptography>=44  # locks saved mail passwords
+requests          # Google, and answers from ZeRouter as they are written

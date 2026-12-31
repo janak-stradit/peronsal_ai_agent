@@ -23,7 +23,7 @@ class FakeZerouter(ZerouterClient):
         super().__init__(api_key="k", base_url="https://example.test/v1")
         self.replies, self.sent = list(replies), []
 
-    def _post(self, path, body):
+    def _post(self, path, body, on_text=None):
         self.sent.append(body)
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):

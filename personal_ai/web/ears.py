@@ -128,9 +128,11 @@ class Ears:
 
     def who(self, known: bytes, data: bytes) -> str:
         """me, other, both (somebody else talked as well) or unsure (too short to tell)."""
+        return self.who_said(known, *read_wav(data))
+
+    def who_said(self, known: bytes, sound, rate: int) -> str:
         import numpy as np
         mine = np.frombuffer(known, "<f4")
-        sound, rate = read_wav(data)
         sound = speech(sound, rate)
         return verdict(len(sound) / rate, lambda a, b: float(self.numbers(sound[int(a * rate):int(b * rate)], rate) @ mine))
 

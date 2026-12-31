@@ -30,7 +30,7 @@ from . import services as svc
 from .api import router as api_router
 from .sections_api import router as sections_api_router
 from . import sections_web
-from . import ears, clothes, helper, push, skills, talk, today, twostep, voice
+from . import ears, clothes, helper, listen, push, skills, talk, today, twostep, voice
 from ..desk import attention
 from ..desk import web as desk_web
 from ..sections.service import Deps, list_sections
@@ -613,7 +613,7 @@ def create_app(settings: Settings | None = None, *, connect_fn=None, send_mail_f
                         headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     from types import SimpleNamespace
-    helpers = SimpleNamespace(render=render, read_form=read_form, require_user=require_user,
+    helpers = SimpleNamespace(current=current, LoginRequired=LoginRequired, render=render, read_form=read_form, require_user=require_user,
                               require_admin=require_admin, redirect=redirect)
     sections_web.register(app, templates, helpers)
     talk.register(app, helpers)
@@ -622,6 +622,7 @@ def create_app(settings: Settings | None = None, *, connect_fn=None, send_mail_f
     twostep.register(app, helpers)
     voice.register(app, templates, helpers)
     ears.register(app, templates, helpers)
+    listen.register(app, templates, helpers)
     skills.register(app, helpers)
     return app
 

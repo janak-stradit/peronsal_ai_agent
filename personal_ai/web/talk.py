@@ -10,6 +10,7 @@ The browser turns speech into text and reads the answer out. This module works o
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -21,7 +22,7 @@ from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from ..llm import RefusalError
@@ -647,18 +648,96 @@ def _use_tool(t: SimpleNamespace, name: str, args) -> tuple[dict | None, str]:
     return t.propose(clean({**fields, "do": do, "id": str(section["id"])})), ""
 
 
+class Aloud:
+    """Hands an answer on sentence by sentence while the model is still writing it, so that it can be read out at once."""
+    FIRST = re.compile(r"^.{24,}?[,;:](?=\s+\S.{20})", re.S)   # a long first sentence is begun at its first comma, to break the silence sooner
+    END = re.compile(r"[.!?।]+[\"”’')]*\s+(?=\S)|\n+")
+
+    def __init__(self, send):
+        self.send, self.rest, self.said, self.ever = send, "", [], False
+
+    def begin(self) -> None:
+        """A new call to the model: what was said before it stays said, but isn't part of this answer."""
+        self.rest, self.said = "", []
+
+    def hear(self, words: str) -> None:
+        self.rest += words
+        while m := next((m for m in self.END.finditer(self.rest) if not re.search(r"(?:^|\s)(?:\w|Mr|Mrs|Ms|Dr|St|vs|No|e\.g|i\.e)\.\s*$", self.rest[:m.end()])), None):
+            self._say(self.rest[:m.end()])
+            self.rest = self.rest[m.end():]
+        if not self.ever and (m := self.FIRST.match(self.rest)):
+            self._say(m.group())
+            self.rest = self.rest[m.end():]
+
+    def flush(self) -> None:
+        self._say(self.rest)
+        self.rest = ""
+
+    def _say(self, sentence: str) -> None:
+        goes_on = sentence.rstrip().endswith((",", ";", ":"))
+        sentence = " ".join(plain(sentence).split())
+        if goes_on:
+            sentence = sentence.removesuffix(".")   # plain() closes what looks like a line without an end
+        if re.search(r"\w", sentence):
+            self.said.append(sentence)
+            self.ever = True
+            self.send({"say": sentence})
+
+    def left(self, whole: str) -> str:
+        """What is still to be said of the finished answer."""
+        said = " ".join(self.said)
+        return whole[len(said):].strip() if said and whole.startswith(said) else whole
+
+
+_awake: dict[str, float] = {}
+
+
+def wake(app: FastAPI) -> None:
+    """Somebody tapped the microphone: find out now which model can be had, not after their first question."""
+    deps = app.state.deps
+    if deps.llm_factory is None or deps.settings.llm_provider != "zerouter" or clocktime.monotonic() - _awake.get("at", -600) < 600:
+        return
+    _awake["at"] = clocktime.monotonic()
+
+    def work():
+        conn = None
+        try:
+            conn = app.state.connect()
+            check_budget(conn, AGENT)
+            conn.commit()                    # nothing is held open while the model answers
+            llm = deps.llm_factory()
+            llm.client = llm.client.with_options(timeout=10.0, max_retries=0)
+            result = llm.create(model=deps.settings.model_writer, max_tokens=16, on_text=lambda words: None,
+                                messages=[{"role": "user", "content": "Say hi."}], output_config={"effort": "low"})
+            record_costs(conn, run_id=None, agent=AGENT, records=result.records)
+            conn.commit()
+        except Exception as e:
+            log.warning("talk: no AI could be woken (%s: %s)", type(e).__name__, str(e)[:200])
+        finally:
+            if conn is not None:
+                conn.close()
+    threading.Thread(target=work, name="wake", daemon=True).start()
+
+
+LOST = "Sorry, I can't reach my AI right now. Give me a few seconds, then say that again."
+
+
 def model_turn(t: SimpleNamespace, text: str, history: list[dict], pending: dict | None) -> dict:
     llm = t.deps.llm_factory()
     if hasattr(getattr(llm, "client", None), "with_options"):  # someone is waiting: don't hang for minutes
-        llm.client = llm.client.with_options(timeout=30.0, max_retries=1)
+        llm.client = llm.client.with_options(timeout=10.0, max_retries=0) if t.aloud else llm.client.with_options(timeout=30.0, max_retries=1)
     kinds = [uc.key for uc in available_use_cases(t.user) if uc.key in ABOUT]
     system = SYSTEM + languages.rule(t.lang) + "\n\n" + _context(t, pending)
     messages = [*history, {"role": "user", "content": text}]
     for _ in range(MAX_STEPS):
+        if t.aloud:
+            t.aloud.begin()
         try:
             result = llm.create(model=t.deps.settings.model_writer, system=system, messages=messages, max_tokens=4000,
                                 tools=tools(kinds) if kinds else tools(["news"])[1:], output_config={"effort": "low"},
-                                use_fallbacks=True)
+                                use_fallbacks=True, **({"on_text": t.aloud.hear} if t.aloud else {}))
+            if t.aloud:
+                t.aloud.flush()
         except RefusalError as e:
             t.spent(getattr(e, "records", []))
             return {"say": "Sorry, that's one I can't help with."}
@@ -669,6 +748,9 @@ def model_turn(t: SimpleNamespace, text: str, history: list[dict], pending: dict
             return {"say": said, "lang": t.lang} if said else {"say": "Sorry, I lost my words. Could you say that again?"}
         calls = [b for b in response.content if getattr(b, "type", None) == "tool_use"]
         results = []
+        if t.aloud and not t.aloud.ever and t.lang == "en" and any(c.name in ("web_search", "run_skill") for c in calls):
+            t.aloud.send({"say": "Let me look that up."})   # searching takes a while, and silence sounds like a lost line
+            t.aloud.ever = True
         for call in calls:
             try:
                 final, output = _use_tool(t, call.name, call.input)
@@ -719,7 +801,7 @@ def register(app: FastAPI, h: SimpleNamespace) -> None:
                 raise ServiceError(429, "We've talked a lot in the last few minutes. Give me a short break, then try again.")
             seen.append(now)
 
-    def take_turn(request: Request, form: dict) -> dict:
+    def take_turn(request: Request, form: dict, send=None) -> dict:
         deps, who, runs = app.state.deps, client(request), []
 
         @contextmanager
@@ -740,7 +822,8 @@ def register(app: FastAPI, h: SimpleNamespace) -> None:
         if not text:
             raise ServiceError(400, "I didn't hear anything.")
         pending, undo = _json(form.get("pending")), _json(form.get("undo"))
-        t = SimpleNamespace(user=user, sections=sections, deps=deps, known=known, skills=learned, lang=languages.known(form.get("lang")))
+        aloud = Aloud(send) if send else None
+        t = SimpleNamespace(aloud=aloud, user=user, sections=sections, deps=deps, known=known, skills=learned, lang=languages.known(form.get("lang")))
 
         def propose(action):
             if action is None:
@@ -868,10 +951,10 @@ def register(app: FastAPI, h: SimpleNamespace) -> None:
                     out = model_turn(t, text, recent(form.get("history")), pending)
                 except ServiceError:
                     raise
-                except Exception as e:  # not signed in to Claude, no credit, budget, network: carry on with the rules
-                    log.warning("voice: Claude unavailable (%s: %s)", type(e).__name__, str(e)[:200])
-                    limited, t.searches, t.skill_runs = True, 0, 0
+                except Exception as e:  # no model could be had, no credit, budget, network: say so, a scripted answer would only confuse
+                    log.warning("voice: no AI answered (%s: %s)", type(e).__name__, str(e)[:200])
                     looked.clear()
+                    return {"say": LOST, "lang": "en", "keep": bool(pending)}
             if limited:
                 out = {**simple_turn(t, text, pending), "note": NOTE}
             if looked and "pending" not in out:
@@ -888,7 +971,8 @@ def register(app: FastAPI, h: SimpleNamespace) -> None:
             out = {"say": e.message}
         for run_id in runs:
             launch_run(app, run_id)
-        return in_their_language(out)
+        out = in_their_language(out)
+        return {**out, "rest": aloud.left(out["say"])} if aloud else out
 
     @app.get("/talk", response_class=HTMLResponse, include_in_schema=False)
     def talk_page(request: Request):
@@ -900,7 +984,37 @@ def register(app: FastAPI, h: SimpleNamespace) -> None:
     @app.post("/api/talk", include_in_schema=False)
     async def talk(request: Request):
         form = await h.read_form(request)
-        return await run_in_threadpool(take_turn, request, form)
+        if form.get("stream") != "1":
+            return await run_in_threadpool(take_turn, request, form)
+        return StreamingResponse(as_it_comes(request, form), media_type="application/x-ndjson", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+    async def as_it_comes(request: Request, form: dict):
+        """One line of JSON for each sentence, then {"end": the whole answer}. A problem comes as {"error": …} because the status is already sent."""
+        loop, lines = asyncio.get_running_loop(), asyncio.Queue()
+
+        def send(line: dict) -> None:
+            try:
+                loop.call_soon_threadsafe(lines.put_nowait, line)
+            except RuntimeError:
+                pass                         # the server is stopping
+
+        def work() -> None:
+            try:
+                send({"end": take_turn(request, form, send)})
+            except ServiceError as e:
+                send({"error": e.message})
+            except h.LoginRequired:
+                send({"error": "", "login": True})
+            except Exception:
+                log.exception("talk: the turn failed")
+                send({"error": "Something went wrong. Please try again."})
+        job = loop.run_in_executor(None, work)   # it finishes even when the page is gone: a yes may be under way
+        while True:
+            line = await lines.get()
+            yield json.dumps(line, ensure_ascii=False) + "\n"
+            if "say" not in line:
+                break
+        await job
 
     @app.get("/api/talk/runs/{run_id}", include_in_schema=False)
     def run_state(request: Request, run_id: str):
