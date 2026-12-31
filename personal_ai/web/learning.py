@@ -4,7 +4,7 @@ Habits: the words they use, how long they like answers, and how they mix languag
 are the only thing kept by this file that is sent to the AI. A few fixed kinds, so nothing else can slip in.
 Heard: words the listening gets wrong, such as names. They are put right here, before anything else reads what was said.
 Gaps: what they asked for that couldn't be done, and what they search for on several days. These stay on this server and are
-shown on the Skills page as ideas. Conversations themselves are never kept.
+shown on the Skills page as ideas. Whole conversations are in talks.py, for people who keep them.
 """
 from __future__ import annotations
 

@@ -6,7 +6,8 @@ The browser turns speech into text and reads the answer out. This module works o
   budget reached, no network), plain rules handle the common requests, so talking always works.
 - Neither of them can change anything: they only *propose*. The change is made by `perform`, and only when the
   person's own next words are a plain yes. Text the model reads (news, for example) can never trigger a change.
-- Nothing said is stored here. The browser keeps the conversation and sends the recent part with each turn.
+- The browser keeps the conversation and sends the recent part with each turn. It is stored only for people who keep their
+  past talks (talks.py).
 """
 from __future__ import annotations
 
@@ -32,7 +33,7 @@ from ..sections import search, service as sec
 from ..sections.gateway import NoProviderAvailable
 from ..sections.usecases import USE_CASES, SettingsError
 from . import accounts as acc
-from . import ears, helper, languages, learning, skills, today
+from . import ears, helper, languages, learning, skills, talks, today
 from .runtime import client, tx
 from .sections_web import available_use_cases, form_values, launch_run, schedule_text, section_form
 from .services import ServiceError
@@ -863,6 +864,12 @@ def register(app: FastAPI, h: SimpleNamespace) -> None:
             raise ServiceError(400, "I didn't hear anything.")
         as_heard, text = text, learning.fix(text, habits)
         pending, undo = _json(form.get("pending")), _json(form.get("undo"))
+        kept = None
+        try:
+            with db() as conn:
+                kept = talks.begin(conn, user, form, text, languages.known(form.get("lang")))
+        except Exception:                    # talking matters more than keeping it
+            log.exception("the question could not be kept")
         aloud = Aloud(send) if send else None
         t = SimpleNamespace(aloud=aloud, user=user, sections=sections, deps=deps, known=known, skills=learned, habits=habits, lang=languages.known(form.get("lang")))
 
@@ -1025,6 +1032,12 @@ def register(app: FastAPI, h: SimpleNamespace) -> None:
         for run_id in runs:
             launch_run(app, run_id)
         out = in_their_language(out)
+        if kept:
+            try:
+                with db() as conn:
+                    talks.finish(conn, kept, out)
+            except Exception:
+                log.exception("the answer could not be kept")
         if text != as_heard:
             out["heard"] = text              # shown instead of what the listening made of it
         return {**out, "rest": aloud.left(out["say"])} if aloud else out
@@ -1034,7 +1047,8 @@ def register(app: FastAPI, h: SimpleNamespace) -> None:
         with tx(request) as conn:
             _, user = h.require_user(request, conn)
             only_me = app.state.ears.ready and bool(ears.known(conn, user["id"]))
-        return h.render(request, "talk.html", user=user, only_me=only_me, languages=languages.LANGUAGES, first_name=(user.get("full_name") or "there").split()[0])
+            earlier = talks.to_continue(conn, user, request.query_params.get("talk"))
+        return h.render(request, "talk.html", user=user, earlier=earlier, only_me=only_me, languages=languages.LANGUAGES, first_name=(user.get("full_name") or "there").split()[0])
 
     @app.post("/api/talk", include_in_schema=False)
     async def talk(request: Request):

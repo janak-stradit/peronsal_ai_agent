@@ -46,6 +46,7 @@
   </div>
   <div class="card-foot"><button class="btn primary">Save my clothes</button></div>
 </form>{% endif %}
+<div class="card"><div class="card-head"><div><h2>Past talks</h2><p>{{ "I keep our talks, so you can read them again." if user.keep_talks else "I can keep our talks, so you can read them again. This is off." }}</p></div><a class="btn sm" href="/talks">Open</a></div><div class="card-body"></div></div>
 <div class="card"><div class="card-head"><div><h2>Two-step sign-in</h2><p>A code from your phone as well as your password.</p></div><a class="btn sm" href="/account/two-step">Set up</a></div><div class="card-body"></div></div>
 {% if own_ears() %}<div class="card"><div class="card-head"><div><h2>Only my voice</h2><p>When we talk, I ignore other people and the television.</p></div><a class="btn sm" href="/my-voice">Set up</a></div><div class="card-body"></div></div>{% endif %}
 {% if push_key() %}<div class="card"><div class="card-head"><div><h2>Notifications</h2><p>A short message on this device when a routine finishes.</p></div><a class="btn sm" href="/notifications">Set up</a></div><div class="card-body"></div></div>{% endif %}

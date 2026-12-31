@@ -7,6 +7,7 @@
   var state = 'ready', typing = false, talking = false, muted = false;
   var history = [], pending = null, undo = null, jobs = [], waiting = [];
   var history_ = window.history;   // `history` is the conversation here
+  var talkId = newId(), sent = 0, over = 0;   // for past talks. over: the turn that the next one replaces
   var turn = 0, rec = null, quiet = 0, live = null, request = null;
   // Only the person's voice, when they taught it (see my-voice.js). Otherwise listening works as it always did.
   var picky = body.hasAttribute('data-only-me') && window.Ears && Ears.can, ears = false, ownTrack = true, ignored = 0, check = 0, calls = 0, excuse = '', trust = false;   // trust: they told us it was them, so stop checking
@@ -17,6 +18,11 @@
   var HELLO = { hi: 'नमस्ते {n}! बताइए, क्या काम है?', gu: 'નમસ્તે {n}! કહો, શું કામ છે?', mr: 'नमस्कार {n}! बोला, काय काम आहे?', bn: 'নমস্কার {n}! বলুন, কী দরকার?',
     ta: 'வணக்கம் {n}! சொல்லுங்கள், என்ன வேண்டும்?', te: 'నమస్తే {n}! చెప్పండి, ఏం కావాలి?', es: '¡Hola, {n}! ¿Qué necesitas?', fr: 'Bonjour {n} ! Que puis-je faire pour toi ?', de: 'Hallo {n}! Was kann ich für dich tun?' };
   var LATER = { hi: 'अभी नहीं', gu: 'હમણાં નહીં', mr: 'आत्ता नको', bn: 'এখন না', ta: 'இப்போது வேண்டாம்', te: 'ఇప్పుడు వద్దు', es: 'Ahora no', fr: 'Pas maintenant', de: 'Jetzt nicht' };
+  function newId() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    var b = crypto.getRandomValues(new Uint8Array(16)); b[6] = b[6] & 15 | 64; b[8] = b[8] & 63 | 128;
+    return Array.from(b, function (x) { return (x + 256).toString(16).slice(1); }).join('').replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
+  }
   function tag(c) { var o = $('lang').querySelector('option[value="' + c + '"]'); return o ? o.dataset.tag : 'en-US'; }
   function speakIn(c) {
     if (!$('lang').querySelector('option[value="' + c + '"]')) c = 'en';
@@ -47,7 +53,7 @@
     $('bird').disabled = next !== 'speaking';
     var inCall = talking && !typing, fresh = next === 'ready' && !history.length;
     body.toggleAttribute('data-asking', !!(pending && pending.ready) && /speaking|listening|typing/.test(next));
-    $('type').hidden = !typing; $('start').hidden = typing; $('mute').hidden = $('end').hidden = !inCall; $('tongue').hidden = inCall;
+    $('type').hidden = !typing; $('start').hidden = typing; $('mute').hidden = $('end').hidden = !inCall; $('tongue').hidden = $('past').hidden = inCall;
     $('dock').hidden = next === 'done'; $('after').hidden = $('did').hidden = next !== 'done';
     $('start').lastElementChild.textContent = MAIN[next] || 'Tap and talk';
     $('privacy').hidden = next !== 'ready'; $('ideas').hidden = !fresh;
@@ -190,7 +196,7 @@
   // They went on talking after we had started on an answer: take both parts together. A yes that is under way is never cut off.
   function more(text) {
     if (!request || request.fixed) { queued = (queued + ' ' + text).trim(); return; }
-    turn++; request.abort(); request = null;
+    turn++; request.abort(); request = null; over = sent;
     var last = history.pop(), row = $('log').querySelector('.you:last-of-type'); if (row) row.remove();
     state = 'listening'; said(((last && last.text) || '') + ' ' + text);
   }
@@ -337,6 +343,7 @@
     history.push({ role: 'user', text: text });
     form.append('csrf', $('csrf').value); form.append('text', text); form.append('lang', code); form.append('history', JSON.stringify(before));
     form.append('pending', JSON.stringify(pending && pending.action)); form.append('undo', JSON.stringify(undo));
+    form.append('talk', talkId); form.append('n', sent = mine); if (over) form.append('over', over); over = 0;
     pending = undo = null;  // each yes is used once, even if the call ends before the answer comes back
     if (ended) state = 'thinking'; else set('thinking');   // the list of what we did stays where it is
     var mineToo = request = new AbortController(); request.fixed = !!(asked || back);
@@ -476,6 +483,17 @@
     var saved = ''; try { saved = localStorage.getItem(KEY); } catch (e) {}
     speakIn(saved || (navigator.language || 'en').slice(0, 2).toLowerCase());
   })();
+  (function () {   // going on with a past talk
+    var old = JSON.parse($('earlier').textContent);
+    if (!old || !old.turns.length) return;
+    history_.replaceState(null, '', '/talk'); talkId = old.id; turn = old.last; speakIn(old.lang);
+    old.turns.forEach(function (t) {
+      add(el('p', t.asked, 'you')); history.push({ role: 'user', text: t.asked });
+      if (!t.answered) return;
+      add(el('p', t.answered)); if (!t.private) history.push({ role: 'assistant', text: t.answered });   // private answers are never sent on to the model
+    });
+    set('ready', "Let's go on", 'Tap and talk, or type to me.');
+  })();
   (function () {  // from the Skills page: the start of a request, for the person to finish and send
     var ask = new URLSearchParams(location.search).get('ask');
     if (!ask) return;
@@ -506,7 +524,7 @@
   $('more').addEventListener('click', function () { $('voiceNote').showModal(); });
   $('end').addEventListener('click', function () {
     turn++; if (request) { request.abort(); request = null; }
-    pending = null; stop('ready', 'Talk to you soon', "I don't keep what we said.");
+    pending = null; stop('ready', 'Talk to you soon', body.hasAttribute('data-keep') ? "You'll find this talk under Past talks." : "I don't keep what we said.");
     if (did.length) { wrapUp(); $('again').focus(); } else $('start').focus();
   });
   $('bird').addEventListener('click', interrupt);

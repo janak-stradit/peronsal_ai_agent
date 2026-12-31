@@ -17,10 +17,11 @@
   {% if live_ears() %}<script src="/static/live.js" defer></script>{% endif %}
   <script src="/static/talk.js" defer></script>
 </head>
-<body class="app talk" data-state="ready" data-name="{{ first_name }}"{% if own_voice() %} data-own-voice="{{ own_voice() }}"{% endif %}{% if only_me %} data-only-me{% endif %}{% if live_ears() %} data-live="{{ live_ears() }}"{% endif %}>
+<body class="app talk" data-state="ready" data-name="{{ first_name }}"{% if own_voice() %} data-own-voice="{{ own_voice() }}"{% endif %}{% if only_me %} data-only-me{% endif %}{% if user.keep_talks %} data-keep{% endif %}{% if live_ears() %} data-live="{{ live_ears() }}"{% endif %}>
 <section class="room">
   <header class="talk-head">
     <a href="/dashboard">{{ icon("arrow-left") }}Today</a>
+    <a href="/talks" id="past">Past talks</a>
     <button type="button" id="mute" aria-pressed="false" hidden>Mute</button>
   </header>
   <button type="button" class="bird" id="bird" aria-label="Interrupt" disabled>
@@ -39,7 +40,7 @@
   <div id="card"></div>
   <p class="talk-note" id="note" hidden></p>
   <p class="small" id="privacy">{% if live_ears() %}In {{ live_names() }}, your voice stays in this app. In other languages, your browser{% else %}Your browser{% endif %} may send your voice to its maker to understand it. <button type="button" id="more">What happens to my voice?</button></p>
-  <div id="did" hidden><ul></ul><p>I don't keep what we said. Only what you asked me to set up stays, and short notes on your <a href="/skills">Skills page</a>.</p></div>
+  <div id="did" hidden><ul></ul><p>{% if user.keep_talks %}This talk is in your <a href="/talks">past talks</a>. I also keep{% else %}I don't keep what we said. Only what you asked me to set up stays, and{% endif %} short notes on your <a href="/skills">Skills page</a>.</p></div>
 </main>
 <footer class="talk-foot">
   <input type="hidden" id="csrf" value="{{ csrf }}">
@@ -60,11 +61,12 @@
   <h2 id="voiceTitle">What happens to your voice</h2>
   {% if live_ears() %}<p>When we talk {{ live_names(" or ") }}, I turn your voice into words myself and then throw the sound away. Only the words go to the AI that answers you.</p>{% endif %}
   <p>{% if live_ears() %}In other languages, or if my own listening isn't available,{% else %}To understand you,{% endif %} your browser may send your voice to its maker, such as Google or Apple.{% if (own_voice() or '').split()|length < 10 %} In languages I have no voice of my own for, it may also send my answers there, to read them out.{% endif %}</p>
-  <p>{% if live_ears() %}{% if only_me %}I also check that it's you.{% endif %}{% elif only_me %}I use the sound only to check that it's you, then throw it away.{% else %}I only receive the words.{% endif %} I don't store the conversation. I do note what I couldn't do and what you search for, in a few words, on your <a href="/skills">Skills page</a>, where you can delete it.</p>
+  <p>{% if live_ears() %}{% if only_me %}I also check that it's you.{% endif %}{% elif only_me %}I use the sound only to check that it's you, then throw it away.{% else %}I only receive the words.{% endif %} {% if user.keep_talks %}I keep our talks in this app, because you asked me to. You can read and delete them under <a href="/talks">Past talks</a>. I also note{% else %}I don't store the conversation. I do note{% endif %} what I couldn't do and what you search for, in a few words, on your <a href="/skills">Skills page</a>, where you can delete it.</p>
   {% if own_ears() %}<p><a href="/my-voice">{{ "I only listen to your voice" if only_me else "Noisy around you? Let me listen only to your voice" }}</a></p>{% endif %}
   {% if (own_voice() or "").split()|length > 1 %}<p style="font-size:13px">{{ voice_credits }}</p>{% endif %}
   <form method="dialog"><button class="btn-main">OK</button></form>
 </dialog>
+<script type="application/json" id="earlier">{{ earlier|tojson }}</script>
 <noscript><p class="talk-note">Talking needs JavaScript. You can still <a href="/dashboard">use the Today page</a>.</p></noscript>
 </body>
 </html>

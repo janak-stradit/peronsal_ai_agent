@@ -13,7 +13,7 @@ from typing import Any
 from ..db import as_json, execute, query, query_one
 from .security import DUMMY_HASH, hash_password, new_token, token_hash, verify_password
 
-USER_COLS = ("id, full_name, email, timezone, role, status, helper_name, outfit, festivals, email_verified_at, last_login_at, "
+USER_COLS = ("id, full_name, email, timezone, role, status, helper_name, outfit, festivals, keep_talks, email_verified_at, last_login_at, "
              "advisory_profile, allowed_use_cases, created_at, updated_at, password_hash IS NOT NULL AS has_password")
 
 # Login throttling: failures inside the window that lock further attempts.

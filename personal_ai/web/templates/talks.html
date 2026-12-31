@@ -1,0 +1,27 @@
+{% extends "app_base.html" %}
+{% from "_assistant.html" import face with context %}
+{% block title %}Past talks{% endblock %}
+{% macro keep(on, label, cls) %}<form method="post" action="/talks/keep"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="on" value="{{ on }}"><button class="{{ cls }}">{{ label }}</button></form>{% endmacro %}
+{% block content %}
+<div class="narrow">
+  <div class="routines-head"><div><h1>Past talks</h1><p class="lead">{{ "What we said, so you can read it again or go on where we stopped." if user.keep_talks else "I'm not keeping our talks. When one ends, the words are gone." }}</p></div>
+  {% if user.keep_talks %}<a class="btn-main" href="/talk">New talk</a>{% else %}{{ keep(1, "Keep my talks", "btn-main") }}{% endif %}</div>
+  {% if talks or words or at %}
+  <form class="find-row" method="get" action="/talks" role="search"><input type="search" name="q" value="{{ words }}" maxlength="100" placeholder="Search what we said" aria-label="Search what we said"><button class="btn-line">Search</button></form>
+  {% endif %}
+  {% if talks %}
+  <ul class="plain-list skills">
+    {% for t in talks %}
+    <li><div><a href="/talks/{{ t.id }}"><b>{{ t.title }}</b></a><span>{{ t.part }}</span><span>{{ t.last_at|dt }}, {{ t.turns }} question{{ "" if t.turns == 1 else "s" }}</span></div>
+      <a class="btn-line" href="/talk?talk={{ t.id }}" aria-label="Continue: {{ t.title }}">Continue</a>
+      <form method="post" action="/talks/{{ t.id }}/delete"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn-quiet" aria-label="Delete: {{ t.title }}">Delete</button></form></li>
+    {% endfor %}
+  </ul>
+  {% if at or more %}<p class="find-row">{% if at %}<a class="btn-line" href="/talks?{{ {'q': words, 'page': at - 1}|urlencode }}">Newer</a>{% endif %}{% if more %}<a class="btn-line" href="/talks?{{ {'q': words, 'page': at + 1}|urlencode }}">Older</a>{% endif %}</p>{% endif %}
+  {% elif words %}<p>I found nothing with “{{ words }}”. <a href="/talks">Show all talks</a></p>
+  {% elif user.keep_talks %}<div class="bird-row">{{ face(120, "happy") }}<p class="lead">Nothing yet. Our next talk will appear here.</p></div>{% endif %}
+  <p class="hint">Talks are kept in this app's own database until you delete them. Anyone who can open that database can read them. When you continue a talk, its last part goes to the AI service again, so it knows what we were talking about.{% if not user.keep_talks %} Talks from before you switch this on can't be brought back.{% endif %}</p>
+  {% if user.keep_talks %}{{ keep(0, "Stop keeping my talks", "btn-quiet") }}{% endif %}
+  {% if talks and not words %}<details class="fold"><summary>Delete all past talks</summary><form method="post" action="/talks/delete-all"><input type="hidden" name="csrf" value="{{ csrf }}"><p>This can't be undone.</p><button class="btn-line">Yes, delete them all</button></form></details>{% endif %}
+</div>
+{% endblock %}
