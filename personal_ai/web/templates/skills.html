@@ -20,12 +20,13 @@
     <li><div><b>{{ x.text or x.about|upfirst }}</b>{% if x.times and kind == "gap" and not link == "Teach me" %}<span>You asked on {{ x.times }} days</span>{% endif %}</div>
       {% if link %}<a class="btn-line" href="/talk?ask={{ (start ~ x.about)|urlencode }}" aria-label="{{ link }}: {{ x.about }}">{{ link }}</a>{% endif %}
       <form method="post" action="/learned/{{ kind }}/{{ x.id }}/forget"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn-quiet" aria-label="Forget {{ x.text or x.about }}">Forget</button></form></li>{% endfor %}</ul>{% endmacro %}
+  {% if heard %}<h2>Words I used to hear wrong</h2>{{ rows(heard, "habit") }}<p class="hint">I put these right before anything else reads what you said. In Talk, press the pencil next to your words to correct me.</p>{% endif %}
   <h2>How you like to talk</h2>
   {% if habits %}{{ rows(habits, "habit") }}{% else %}<p>Nothing yet. Tell me “give me shorter answers”, or “when I say the team, I mean my sales team”.</p>{% endif %}
   <p class="hint">This list goes to the AI service that answers you, so it can talk your way. It also gets your first name, your local time, what you say in Talk, and your routines and the names of your skills. I ask before I add anything here.</p>
   {% if gaps.again %}<h2>You often ask about</h2>{{ rows(gaps.again, "gap", "Make it a routine", "Every morning at 8, send me news about ") }}{% endif %}
   {% if gaps.cannot %}<h2>What I couldn't do yet</h2>{{ rows(gaps.cannot, "gap", "Teach me", "Make a skill that helps me ") }}{% endif %}
   {% if gaps.again or gaps.cannot %}<p class="hint">These notes stay in this app. I delete a note when it hasn't come up for 60 days.</p>{% endif %}
-  {% if habits or gaps.again or gaps.cannot %}<form method="post" action="/learned/forget-all"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn-quiet">Forget everything except my skills</button></form>{% endif %}
+  {% if habits or heard or gaps.again or gaps.cannot %}<form method="post" action="/learned/forget-all"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn-quiet">Forget everything except my skills</button></form>{% endif %}
 </div>
 {% endblock %}

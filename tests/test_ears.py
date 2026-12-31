@@ -8,7 +8,7 @@ from unittest import mock
 
 import numpy as np
 
-from personal_ai.db import query_one
+from personal_ai.db import execute, query, query_one
 from personal_ai.web import ears
 from personal_ai.web.services import ServiceError
 from tests.test_web_auth import WebTestBase
@@ -61,7 +61,7 @@ class Pages(WebTestBase):
 
     def test_learn_use_forget(self):
         fake = self.app.state.ears = mock.Mock(ready=True)
-        fake.learn.return_value, fake.who.return_value = b"\0" * 16, "other"
+        fake.learn.return_value, fake.who_said.return_value = b"\0" * 16, "other"
         self.assertEqual(self.client.post("/api/talk/who", **self.sounds(1)).status_code, 303)
         user = self.make_user()
         self.login_html(user["email"])
@@ -92,9 +92,61 @@ class Pages(WebTestBase):
 
 
 @unittest.skipUnless(ears.Ears().ready, "the voice check isn't set up here")
+def like(near: float):
+    """Numbers of a voice that is this much like the one that was taught."""
+    v = np.zeros(512, "float32")
+    v[0], v[1] = near, (1 - near ** 2) ** .5
+    return v
+
+
+class Learning(WebTestBase):
+    def setUp(self):
+        super().setUp()
+        self.user = self.make_user()
+        self.login_html(self.user["email"])
+        self.fake = self.app.state.ears = ears.Ears()
+        self.enterContext(mock.patch.object(ears.Ears, "ready", True))
+        execute(self.conn, "INSERT INTO core.voice_prints (user_id, model, numbers) VALUES (%s, %s, %s)", (self.user["id"], ears.MODEL, like(1).tobytes()))
+
+    def who(self, near, seconds=3, lang="hi"):
+        with mock.patch.object(ears.Ears, "numbers", return_value=like(near)):
+            return self.client.post("/api/talk/who", files={"sound1": ("s.wav", wav(seconds), "audio/wav")}, data={"csrf": self.csrf(), "lang": lang}).json()["who"]
+
+    def times(self):
+        return {r["lang"]: r["times"] for r in query(self.conn, "SELECT lang, times FROM core.voice_learned WHERE user_id = %s", (self.user["id"],))}
+
+    def mine(self):
+        return self.post("/api/talk/mine", {}).json()["learned"]
+
+    def test_that_was_me_makes_it_know_the_voice(self):
+        self.assertEqual(self.who(.3), "unsure")                          # another language or microphone
+        self.assertTrue(self.mine())
+        self.assertFalse(self.mine())                                     # once for each time
+        self.assertEqual(self.who(.3), "me")
+        self.assertEqual(self.who(.3, lang="gu"), "unsure")               # each language is learned apart
+        self.assertEqual(self.times(), {"hi": 1})                         # .3 is not enough to learn from by itself
+
+    def test_a_stranger_is_not_learned(self):
+        self.assertEqual(self.who(.1), "other")
+        self.assertFalse(self.mine())
+        self.assertEqual(self.who(.3, seconds=1), "unsure")               # too short
+        self.assertFalse(self.mine())
+        self.assertEqual(self.times(), {})
+
+    def test_learns_by_itself_and_forgets(self):
+        self.assertEqual([self.who(.6), self.who(.5)], ["me", "me"])
+        self.assertEqual(self.times(), {"hi": 2})
+        self.assertIn("Hindi, 2 times", self.client.get("/my-voice").text)
+        self.post("/my-voice/forget-learned", {})
+        self.assertEqual(self.times(), {})
+        self.who(.6)
+        self.post("/my-voice/forget", {})
+        self.assertEqual(self.times(), {})
+
+
 class Real(unittest.TestCase):
     def test_the_model_answers(self):
         e = ears.Ears()
         numbers = e.learn([wav(3)] * 3)
         self.assertEqual(len(numbers), 512 * 4)
-        self.assertEqual(e.who(numbers, wav(3)), "me")
+        self.assertEqual(e.who_said([numbers], *ears.read_wav(wav(3))), "me")

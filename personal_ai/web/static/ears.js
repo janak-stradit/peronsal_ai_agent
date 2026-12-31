@@ -55,9 +55,10 @@
     return new Blob([head, all], { type: 'audio/wav' });
   }
 
-  function send(url, recordings) {
+  function send(url, recordings, lang) {
     var form = new FormData(), stopper = new AbortController(), timer = setTimeout(function () { stopper.abort(); }, 8000 * recordings.length);
     form.append('csrf', document.querySelector('#csrf, [name=csrf]').value);
+    if (lang) form.append('lang', lang);
     recordings.forEach(function (r, i) { form.append('sound' + (i + 1), r, 'sound.wav'); });
     return fetch(url, { method: 'POST', body: form, signal: stopper.signal }).then(function (r) {
       if (r.redirected || !/json/.test(r.headers.get('content-type') || '')) throw new Error('Please reload this page and try again.');
@@ -65,9 +66,9 @@
     }).finally(function () { clearTimeout(timer); });
   }
   // me, other, both, unsure; or unknown when it couldn't be checked
-  function who() {
+  function who(lang) {
     var sound = take();
-    return sound ? send('/api/talk/who', [sound]).then(function (d) { return d.who; }, function () { return 'unknown'; }) : Promise.resolve('unknown');
+    return sound ? send('/api/talk/who', [sound], lang).then(function (d) { return d.who; }, function () { return 'unknown'; }) : Promise.resolve('unknown');
   }
   window.Ears = { can: can, open: open, begin: begin, rest: rest, close: close, take: take, level: function () { return on ? now : 0; }, send: send, who: who, track: track };
 })();

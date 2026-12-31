@@ -528,7 +528,8 @@ routine instead. If a skill would need something the steps can't do, such as sen
 - When they ask for something none of your tools can do, call cannot_do with it, then say plainly that you can't do it yet. If a skill made of the \
 known steps would get them most of the way, call propose_skill instead of only saying no.
 - When they aren't happy with what a skill gave them, call propose_skill with the same name and better steps or a better way to answer.
-- Learn how they talk. When they correct a word ("no, by X I mean Y"), ask for shorter or longer answers, or clearly mix in another language, \
+- Learn how they talk. When a name or word of theirs was written down wrongly and they put it right ("I said Infosys, not in for sis"), call \
+propose_habit with kind heard. When they explain a word ("by X I mean Y"), ask for shorter or longer answers, or clearly mix in another language, \
 call propose_habit, once for each thing. "(interrupted)" in what you said means they stopped you there: when that keeps happening, offer shorter \
 answers. Never put private facts about them or others in a habit.
 
@@ -581,8 +582,8 @@ def tools(kinds: list[str]) -> list[dict]:
         tool("propose_habit", "Propose remembering how they like to talk: a word they use in their own way, how long answers should be, or how they use language. "
              "They confirm first.",
              {"kind": {"type": "string", "enum": list(learning.KINDS)},
-              "says": {"type": "string", "description": "word: what they say, in their words. Otherwise empty."},
-              "means": {"type": "string", "description": "word: what they mean by it. length: short, medium or long. language: simple (everyday words), "
+              "says": {"type": "string", "description": "word: what they say, in their words. heard: the wrong words that were written down. Otherwise empty."},
+              "means": {"type": "string", "description": "word: what they mean by it. heard: what they really say, spelled right. length: short, medium or long. language: simple (everyday words), "
                         "hindi or gujarati (they mix it in)."}}, ["kind", "says", "means"]),
         tool("cannot_do", "Note something they asked for that you can't do with any tool, so that it can be added one day.",
              {"what": {"type": "string", "description": "What is missing, in a few general words, without names or private details, such as 'book a table'"}}, ["what"]),
@@ -860,6 +861,7 @@ def register(app: FastAPI, h: SimpleNamespace) -> None:
         text = " ".join(str(form.get("text") or "").split())[:4000]
         if not text:
             raise ServiceError(400, "I didn't hear anything.")
+        as_heard, text = text, learning.fix(text, habits)
         pending, undo = _json(form.get("pending")), _json(form.get("undo"))
         aloud = Aloud(send) if send else None
         t = SimpleNamespace(aloud=aloud, user=user, sections=sections, deps=deps, known=known, skills=learned, habits=habits, lang=languages.known(form.get("lang")))
@@ -1023,6 +1025,8 @@ def register(app: FastAPI, h: SimpleNamespace) -> None:
         for run_id in runs:
             launch_run(app, run_id)
         out = in_their_language(out)
+        if text != as_heard:
+            out["heard"] = text              # shown instead of what the listening made of it
         return {**out, "rest": aloud.left(out["say"])} if aloud else out
 
     @app.get("/talk", response_class=HTMLResponse, include_in_schema=False)

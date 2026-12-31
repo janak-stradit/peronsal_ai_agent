@@ -139,5 +139,33 @@ class Learning(TalkBase):
         self.assertEqual(self.habits(), [])
 
 
+class HeardWrong(unittest.TestCase):
+    def pairs(self, a, b):
+        return [(x["says"], x["means"]) for x in learning.changes(a, b)]
+
+    def test_what_was_put_right(self):
+        self.assertEqual(self.pairs("Tell me about in for sis today", "Tell me about Infosys today"), [("in for sis", "Infosys")])
+        self.assertEqual(self.pairs("बाटा मोटर का भाव", "टाटा मोटर का भाव"), [("बाटा", "टाटा")])
+        self.assertEqual(self.pairs("call me for lunch", "call me at lunch"), [("for lunch", "at lunch")])     # never "for" everywhere
+        self.assertEqual(self.pairs("what is the weather", "play some music for my son"), [])                 # another sentence
+        self.assertEqual(self.pairs("my pin is here", "my pin 482913 here"), [])                              # no numbers or secrets
+
+    def test_put_right_before_anything_reads_it(self):
+        known = [{"kind": "heard", "says": "in for sis", "means": "Infosys"}, {"kind": "heard", "says": "कमल", "means": "कमला"}, {"kind": "word", "says": "crew", "means": "team"}]
+        self.assertEqual(learning.fix("Is In for  sis up? The crew asks", known), "Is Infosys up? The crew asks")
+        self.assertEqual(learning.fix("कमल और कमला, कमल!", known), "कमला और कमला, कमला!")
+        self.assertNotIn("Infosys", learning.for_model(known))
+
+
+class HeardWrongInTalk(TalkBase):
+    def test_learned_used_and_corrected_again(self):
+        self.create()
+        self.assertEqual(len(self.post("/learned/heard", {"heard": "news about in for sis", "right": "news about Infosis"}).json()["learned"]), 1)
+        self.post("/learned/heard", {"heard": "news about Infosis", "right": "news about Infosys"})             # my own correction was wrong
+        self.assertEqual([(h["says"], h["means"]) for h in learning.mine(self.conn, self.user["id"])], [("in for sis", "Infosys")])
+        self.deps.llm_factory = lambda: Script("Not much today.")
+        self.assertEqual(self.say("what about in for sis")["heard"], "what about Infosys")
+        self.assertIn("Words I used to hear wrong", self.client.get("/skills").text)
+
 if __name__ == "__main__":
     unittest.main()

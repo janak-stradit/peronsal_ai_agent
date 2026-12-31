@@ -6,7 +6,7 @@
   var can = !!(Ctx && window.AudioWorkletNode && window.WebSocket && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
   var stream = null, ctx = null, socket = null, call = 0, open_ = true;
 
-  function open(on) {
+  function open(on, lang) {
     close();
     var mine = ++call, gone = function () { if (mine !== call) throw new Error('closed'); };
     var sound = navigator.mediaDevices.getUserMedia({ audio: {
@@ -18,7 +18,7 @@
       return Promise.all([ctx.audioWorklet.addModule('/static/ears-worklet.js'), ctx.resume()]);
     });
     var line = new Promise(function (ok, no) {
-      var ws = socket = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/talk/listen');
+      var ws = socket = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/talk/listen?lang=' + encodeURIComponent(lang || 'en'));
       var ready = false, timer = setTimeout(function () { no(new Error('slow')); ws.close(); }, 6000);
       ws.onmessage = function (e) {
         if (mine !== call) return;

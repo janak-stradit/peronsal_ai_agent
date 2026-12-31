@@ -107,5 +107,5 @@
     return Promise.resolve();
   }
   var Voice = window.Voice = { speak: speak, open: open, duck: duck, stop: stop,
-    own: function () { return served('en') && !!ctx && ctx.state === 'running'; }, unlock: unlock, can: !!synth || (!!own.length && !!Ctx), pieces: pieces, has: function (tag) { return served(tag) || !!best(tag); } };
+    own: function (tag) { return served(tag || 'en') && !!ctx && ctx.state === 'running'; }, unlock: unlock, can: !!synth || (!!own.length && !!Ctx), pieces: pieces, has: function (tag) { return served(tag) || !!best(tag); } };
 })();

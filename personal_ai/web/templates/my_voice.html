@@ -21,7 +21,10 @@
     <a class="btn-quiet" href="/talk">Back to talking</a>
   </div>
   <section class="card"><div class="card-head"><div><h2>What I keep</h2>
-    <p>I turn the sound into a list of numbers that describes your voice, and store only that, with your account in this app. The recordings are thrown away. While this is on, what the microphone hears during a talk also comes to this app, is compared with the numbers, and is thrown away too. You can delete the numbers here at any time.</p></div></div><div class="card-body"></div></section>
+    <p>I turn the sound into a list of numbers that describes your voice, and store only that, with your account in this app. The recordings are thrown away. While this is on, what the microphone hears during a talk also comes to this app, is compared with the numbers, and is thrown away too. You can delete the numbers here at any time.</p>
+    <p>While we talk I get to know your voice better: when I'm sure it's you, or when you press “That was me”, I update a second list of numbers for that language. What you taught me here stays as it is, and I only add voices that sound like it.</p></div></div>
+    <div class="card-body">{% if known and since %}<p><b>Learned while talking:</b> {% for name, n in since %}{{ name }}, {{ n }} time{{ "" if n == 1 else "s" }}{{ "; " if not loop.last }}{% endfor %}</p>
+      <form method="post" action="/my-voice/forget-learned"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn-quiet">Forget what I learned while talking</button></form>{% endif %}</div></section>
   <p class="hint">It isn't a lock. Someone who sounds a lot like you, or a recording of you, can still get through. It works in a browser on a computer. On a phone I can't check the voice yet.</p>
 </div>
 <script type="application/json" id="mvSentences">{{ sentences | tojson }}</script>

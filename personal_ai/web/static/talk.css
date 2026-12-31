@@ -87,3 +87,6 @@
 }
 @media (min-width: 640px) and (orientation: landscape) and (min-height: 641px) { .log p:not(.you):last-of-type { font-size: 26px; padding: 22px 26px; } .talk h1 { font-size: 38px; } }
 .missed { display: grid; gap: 8px; justify-items: start; background: #2B4E57; border-radius: 20px; padding: 14px 16px; color: #C9DADD; font-size: 15px; } .missed b { color: #fff; font-size: 19px; font-weight: 600; overflow-wrap: anywhere; } .missed .btn-main { min-height: 44px; }
+.log .you:has(.fix) { position: relative; padding-right: 50px; } .fix { position: absolute; right: 3px; top: 50%; margin-top: -22px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; color: #C9DADD; cursor: pointer; } .fix:hover { background: #3A626D; color: #fff; } .fix svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.correct { display: flex; flex-wrap: wrap; gap: 10px; align-self: stretch; background: #2B4E57; border-radius: 20px; padding: 14px 16px; } .correct input { flex: 1 0 100%; min-height: 50px; border: 0; border-radius: 14px; font-size: 18px; } .correct span { flex: 1 0 100%; color: #C9DADD; font-size: 15px; } .correct button { min-height: 44px; }
+.app .correct .btn-line { color: #fff; border-color: #8FA9AF; background: none; }

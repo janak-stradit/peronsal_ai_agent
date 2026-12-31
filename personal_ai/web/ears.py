@@ -25,8 +25,8 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
 from starlette.concurrency import run_in_threadpool
 
-from ..db import execute, query_one
-from . import accounts as acc
+from ..db import execute, query, query_one
+from . import accounts as acc, languages
 from .runtime import client, tx
 from .services import ServiceError
 from .voice import FOLDER
@@ -48,6 +48,11 @@ MAX_BYTES, MAX_CALLS, WINDOW = 1_000_000, 300, 600   # per recording; per person
 # nobody can be told apart reliably, so there the answer is me or unsure, never other. Another language or microphone than the one
 # the voice was learned with lowers the numbers, so other is only said when it is clear; in between it is unsure.
 LONG, SHORT, TINY, ALIKE, STRANGER = .42, .38, .33, .5, .25
+# Learning while they talk, for each language apart. What the three sentences gave stays as it was: every voice that is added must be
+# this much like it, LONG when it was only heard and TOLD when they said "that was me". So another voice can't creep in. What was
+# learned has to match by LESS more: measured on 5 people over a poor microphone, that took the right person twice as often (31 to
+# 62 of 100) and let somebody else in in 1 of 200 tries; without it in 14 of 200.
+TOLD, ENOUGH, ENOUGH_TOLD, MOST, REMEMBER, LESS = .25, 2.0, 1.2, 30, 180, .08
 
 
 def verdict(seconds: float, alike) -> str:
@@ -127,17 +132,23 @@ class Ears:
         v = np.sum(all_, axis=0)
         return (v / np.linalg.norm(v)).astype("<f4").tobytes()
 
-    def who(self, known: bytes, data: bytes) -> str:
-        """me, other, both (somebody else talked as well) or unsure (too short to tell)."""
-        return self.who_said(known, *read_wav(data))
-
-    def who_said(self, known: bytes, sound, rate: int) -> str:
+    def who_said(self, known: list[bytes], sound, rate: int, keep=None) -> str:
+        """me, other, both (somebody else talked as well) or unsure (too short to tell). known: the voice as it was taught, and as it
+        was learned since. keep(what was decided, the numbers of this voice, seconds) is called when there was enough to compare."""
         import numpy as np
-        mine = np.frombuffer(known, "<f4")
+        mine = np.stack([np.frombuffer(k, "<f4") for k in known])
+        less = np.array([0] + [LESS] * (len(known) - 1))
         sound = speech(sound, rate)
-        alike = lambda a, b: float(self.numbers(sound[int(a * rate):int(b * rate)], rate) @ mine)
+        seen: dict = {}
+
+        def alike(a, b):
+            if (a, b) not in seen:
+                seen[a, b] = self.numbers(sound[int(a * rate):int(b * rate)], rate)
+            return float((mine @ seen[a, b] - less).max())
         seconds = len(sound) / rate
         out = verdict(seconds, alike)
+        if keep and (0, seconds) in seen:
+            keep(out, seen[0, seconds], seconds)
         if out != "me":                      # to see why somebody is ignored; never what was said
             log.warning("whose voice: %s, %.1f s of speech, alike %.2f", out, seconds, alike(0, seconds) if seconds >= .35 else 0)
         return out
@@ -156,13 +167,45 @@ def download(folder: Path = FOLDER) -> Path:
     return part.replace(folder / FILE)
 
 
-def known(conn, user_id) -> bytes | None:
-    row = query_one(conn, "SELECT numbers FROM core.voice_prints WHERE user_id = %s AND model = %s", (user_id, MODEL))
-    return bytes(row["numbers"]) if row else None
+def known(conn, user_id, lang: str = "") -> list[bytes]:
+    """The voice as it was taught and, for a language, as it was learned since. Empty when it isn't known."""
+    row = query_one(conn, """SELECT p.numbers, l.numbers AS learned FROM core.voice_prints p LEFT JOIN core.voice_learned l ON l.user_id = p.user_id AND l.lang = %s
+                             WHERE p.user_id = %s AND p.model = %s""", (lang, user_id, MODEL))
+    return [bytes(n) for n in (row["numbers"], row["learned"]) if n] if row else []
+
+
+def grow(conn, user_id, lang: str, numbers, seconds: float, told: bool) -> bool:
+    """Add one more hearing of the voice to what is known of it in this language. Refused when it isn't clearly theirs."""
+    import numpy as np
+    row = query_one(conn, """SELECT p.numbers, l.numbers AS learned, coalesce(l.times, 0) AS times FROM core.voice_prints p
+                             LEFT JOIN core.voice_learned l ON l.user_id = p.user_id AND l.lang = %s WHERE p.user_id = %s AND p.model = %s""",
+                    (languages.known(lang), user_id, MODEL))
+    if not row or seconds < (ENOUGH_TOLD if told else ENOUGH) or float(np.frombuffer(bytes(row["numbers"]), "<f4") @ numbers) < (TOLD if told else LONG):
+        return False
+    v = numbers + (np.frombuffer(bytes(row["learned"]), "<f4") * min(row["times"], MOST) if row["learned"] else 0)
+    execute(conn, """INSERT INTO core.voice_learned (user_id, lang, numbers) VALUES (%s, %s, %s)
+                     ON CONFLICT (user_id, lang) DO UPDATE SET numbers = EXCLUDED.numbers, times = core.voice_learned.times + 1, updated_at = now()""",
+            (user_id, languages.known(lang), (v / np.linalg.norm(v)).astype("<f4").tobytes()))
+    return True
+
+
+def notice(app: FastAPI, user: dict, mine: list[bytes], sound, rate: int, lang: str) -> str:
+    """Whose voice it was. A voice that was surely theirs is learned from; one that wasn't is kept for a moment, as numbers and in
+    memory only, in case they say that it was them."""
+    def keep(out, numbers, seconds):
+        try:
+            if out == "me" and seconds >= ENOUGH:
+                with tx(SimpleNamespace(app=app)) as conn:
+                    grow(conn, user["id"], lang, numbers, seconds, told=False)
+            elif out in ("other", "unsure"):
+                app.state.last_voice[str(user["id"])] = (time.monotonic(), lang, numbers, seconds)
+        except Exception:                    # never a reason not to listen
+            log.exception("the voice could not be learned from")
+    return app.state.ears.who_said(mine, sound, rate, keep)
 
 
 def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
-    app.state.ears = Ears()
+    app.state.ears, app.state.last_voice = Ears(), {}
     templates.env.globals["own_ears"] = lambda: app.state.ears.ready
     calls: dict = defaultdict(deque)
 
@@ -198,7 +241,26 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
         with tx(request) as conn:
             user = signed_in(request, conn)
             mine = known(conn, user["id"])
-        return h.render(request, "my_voice.html", user=user, known=bool(mine), sentences=SENTENCES)
+            since = query(conn, "SELECT lang, times FROM core.voice_learned WHERE user_id = %s ORDER BY times DESC", (user["id"],))
+        return h.render(request, "my_voice.html", user=user, known=bool(mine), sentences=SENTENCES,
+                        since=[(languages.LANGUAGES[r["lang"]][0], r["times"]) for r in since if r["lang"] in languages.LANGUAGES])
+
+    @app.post("/my-voice/forget-learned", include_in_schema=False)
+    async def forget_learned(request: Request):
+        await h.read_form(request)
+        with tx(request) as conn:
+            _, user = h.require_user(request, conn)
+            execute(conn, "DELETE FROM core.voice_learned WHERE user_id = %s", (user["id"],))
+        return h.redirect("/my-voice")
+
+    @app.post("/api/talk/mine", include_in_schema=False)
+    async def that_was_me(request: Request):
+        """They say that the voice I just left aside was theirs."""
+        await h.read_form(request)
+        with tx(request) as conn:
+            user = signed_in(request, conn)
+            at, lang, numbers, seconds = app.state.last_voice.pop(str(user["id"]), (0, "", None, 0))
+            return {"learned": numbers is not None and time.monotonic() - at < REMEMBER and grow(conn, user["id"], lang, numbers, seconds, told=True)}
 
     @app.post("/my-voice/learn", include_in_schema=False)
     async def learn(request: Request):
@@ -211,6 +273,7 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
             execute(conn, """INSERT INTO core.voice_prints (user_id, model, numbers) VALUES (%s, %s, %s)
                              ON CONFLICT (user_id) DO UPDATE SET model = EXCLUDED.model, numbers = EXCLUDED.numbers, created_at = now()""",
                     (user["id"], MODEL, numbers))
+            execute(conn, "DELETE FROM core.voice_learned WHERE user_id = %s", (user["id"],))
             acc.log_activity(conn, "voice_learned", user=user, client=client(request))
         return {"known": True}
 
@@ -229,7 +292,9 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
         with tx(request) as conn:
             user = signed_in(request, conn)
             limit(user)
-            mine = known(conn, user["id"])
+            lang = languages.known(form.get("lang"))
+            mine = known(conn, user["id"], lang)
         if not mine:
             raise ServiceError(404, "I don't know your voice yet.")
-        return {"who": await run_in_threadpool(app.state.ears.who, mine, (await sounds(form, 1))[0])}
+        data = (await sounds(form, 1))[0]
+        return {"who": await run_in_threadpool(lambda: notice(app, user, mine, *read_wav(data), lang))}

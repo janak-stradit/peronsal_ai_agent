@@ -6,3 +6,12 @@ CREATE TABLE IF NOT EXISTS core.voice_prints (
     numbers     bytea NOT NULL,                          -- 32-bit floats, length 1 when taken together
     created_at  timestamptz NOT NULL DEFAULT now()
 );
+-- The same voice as it was heard since, while talking: one row for each language. Numbers only, like the above, and gone with it.
+CREATE TABLE IF NOT EXISTS core.voice_learned (
+    user_id     uuid NOT NULL REFERENCES core.voice_prints(user_id) ON DELETE CASCADE,
+    lang        text NOT NULL,
+    numbers     bytea NOT NULL,
+    times       integer NOT NULL DEFAULT 1,
+    updated_at  timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, lang)
+);

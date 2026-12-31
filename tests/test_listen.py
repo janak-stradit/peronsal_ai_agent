@@ -30,9 +30,10 @@ class WhenATurnEnds(unittest.TestCase):
         run(self.turns, False, 2)
         self.assertEqual(run(self.turns, True, 1), ["start", "sure"])
         self.assertEqual(run(self.turns, False, 1), ["pause"])            # never over before the words are known
+        self.assertEqual(run(self.turns, False, .5), ["quiet"])           # but they are told that it takes a moment
         self.assertTrue(self.turns.decided(self.turns.number, listen.TURN))
         self.assertEqual(run(self.turns, False, .04), ["end"])
-        self.assertLess(len(self.turns.sound()) / listen.RATE, 2.6)       # the silence before it isn't kept
+        self.assertLess(len(self.turns.sound()) / listen.RATE, 3.2)       # the silence before it isn't kept
 
     def test_going_on_after_a_pause_is_one_turn(self):
         run(self.turns, True, 1)
@@ -77,10 +78,15 @@ class WhenATurnEnds(unittest.TestCase):
 class Fake:
     ready = True
 
+    def languages(self):
+        return ["en", "hi"]
+
     def talking(self):
         return lambda sound: bool(abs(sound[0]) > .1)
 
-    def words(self, sound):
+    def words(self, sound, lang="en"):
+        if lang == "hi":
+            return "मौसम कैसा है" if len(sound) > 8000 else ""
         return "What is the weather?" if len(sound) > 8000 else ""
 
 
@@ -130,6 +136,32 @@ class Connection(TalkBase):
             ws.send_bytes(bytes(listen.MAX_FRAME + 2))
             with self.assertRaises(WebSocketDisconnect):
                 ws.receive_json()
+
+
+    def test_hindi_is_listened_to_here_and_others_are_not(self):
+        self.create()
+        with self.client.websocket_connect("/api/talk/listen?lang=hi", headers=self.HOST) as ws:
+            ws.receive_json()
+            for _ in range(32):
+                ws.send_bytes(np.full(STEP, 9000, "<i2").tobytes())
+            ws.send_text('{"done": true}')
+            self.assertEqual([ws.receive_json() for _ in range(3)][-1]["text"], "मौसम कैसा है")
+        with self.assertRaises(WebSocketDisconnect) as e, self.client.websocket_connect("/api/talk/listen?lang=fr", headers=self.HOST) as ws:
+            ws.receive_json()
+        self.assertEqual(e.exception.code, 4404)
+        self.assertEqual([listen.patience(w, "hi") for w in ("हाँ", "मुझे अपनी दुकान के बारे में", "मौसम कैसा है आज पुणे शहर")], [listen.TURN, listen.LONGER, listen.THINK])
+
+
+    def test_a_busy_computer_hands_over_to_the_browser(self):
+        self.create()
+        loud = np.full(STEP, 9000, "<i2").tobytes()
+        with mock.patch.object(listen, "SLOW", -9), self.client.websocket_connect("/api/talk/listen", headers=self.HOST) as ws:
+            ws.receive_json()
+            for slow in (None, True):
+                for _ in range(32):
+                    ws.send_bytes(loud)
+                ws.send_text('{"done": true}')
+                self.assertEqual([ws.receive_json() for _ in range(3)][-1].get("slow"), slow)
 
 
 class Streaming(Script):
