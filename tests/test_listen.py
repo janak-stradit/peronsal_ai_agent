@@ -47,16 +47,31 @@ class WhenATurnEnds(unittest.TestCase):
         self.assertEqual(run(self.turns, True, .2), ["start"])
 
     def test_nobody_can_talk_for_ever(self):
-        self.assertEqual(run(self.turns, True, listen.LONGEST + 5), ["start", "sure", "pause"])
+        with mock.patch.object(listen, "MOST", 40):
+            self.assertEqual(run(self.turns, True, 45), ["start", "sure", "cut", "pause"])
         self.assertLess(len(self.turns.sound()) / listen.RATE, listen.LONGEST + 1)
         self.turns.decided(self.turns.number, listen.TURN)
         self.assertIn("end", run(self.turns, True, .04))
+
+    def test_a_long_talk_is_written_down_in_parts(self):
+        run(self.turns, True, listen.PART + 1)
+        self.assertEqual(run(self.turns, False, .5), ["pause"])
+        self.turns.decided(self.turns.number, listen.THINK)
+        self.assertEqual(run(self.turns, False, .5), [])                  # still thinking
+        self.assertEqual(run(self.turns, True, 1), ["keep"])              # and going on: nothing was sent
+        self.assertLess(len(self.turns.sound()) / listen.RATE, 1.5)
+        self.assertEqual(run(self.turns, False, 1), ["pause"])
+        self.turns.decided(self.turns.number, listen.TURN)
+        self.assertEqual(run(self.turns, False, .04), ["end"])
+        self.assertEqual([listen.whose(x) for x in (["me", "unsure"], ["me", "other"], ["other", "unsure"], ["unsure"], [])],
+                         ["me", "both", "other", "unsure", "me"])
 
     def test_a_sentence_that_breaks_off_gets_more_time(self):
         for words in ("Remind me to", "I want the news and", "Tell me about the.", "Well,"):
             self.assertEqual(listen.patience(words), listen.LONGER, words)
         for words in ("Yes.", "What is the weather in Pune?", "Stop"):
             self.assertEqual(listen.patience(words), listen.TURN, words)
+        self.assertEqual(listen.patience("I was talking to my brother about the shop yesterday."), listen.THINK)
 
 
 class Fake:
@@ -99,6 +114,11 @@ class Connection(TalkBase):
             self.assertEqual([ws.receive_json()["t"] for _ in range(2)], ["start", "sure"])
             ws.send_text('{"done": true}')
             self.assertEqual(ws.receive_json(), {"t": "heard", "text": "What is the weather?", "who": "me"})
+            for _ in range(round((listen.LONGEST + 2) * listen.RATE / STEP)):   # longer than one part: both come back as one
+                ws.send_bytes(loud)
+            self.assertEqual([ws.receive_json()["t"] for _ in range(2)], ["start", "sure"])
+            ws.send_text('{"done": true}')
+            self.assertEqual(ws.receive_json()["text"], "What is the weather? What is the weather?")
             ws.send_text("not json"), ws.send_text("[]"), ws.send_text('{"on": false}')
             ws.send_bytes(loud)                                           # muted: nothing is listened to
             ws.send_text('{"on": true}')

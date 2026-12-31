@@ -25,7 +25,7 @@
 
   var WORDS = {
     ready: ['Hi ' + body.dataset.name + ', what shall we do?', 'Ask me anything, or tell me what to set up.'],
-    listening: ["I'm listening", "Stop talking when you're done."],
+    listening: ["I'm listening", "Take your time. Press I'm done to send it at once."],
     thinking: ['One moment', "I'm thinking about it."],
     speaking: ['', 'Tap me to interrupt.'],
     muted: ["You're muted", "I can't hear you until you unmute."],
@@ -155,7 +155,18 @@
     state = 'listening'; said(((last && last.text) || '') + ' ' + text);
   }
 
-  function hush() { check++; if (ears) Ears.rest(); if (rec) { var r = rec; rec = null; r.onend = r.onresult = r.onerror = null; try { r.abort(); } catch (e) {} } forget(); }
+  function hush() { check++; if (ears) Ears.rest(); if (rec) { var r = rec; rec = null; r.abort(); } forget(); }
+
+  // How long to stay quiet before it is their turn no more, given what they said so far. A last word such as "and" means there is more.
+  var phone = /Android|iPhone|iPad|iPod/.test(navigator.userAgent);
+  var OPEN = new Set(('and or but so because if when the a an to of for with about at in on my your is are that um uh like ' +
+    'और या कि लेकिन मगर क्योंकि तो अगर जो के का की में से को पर मुझे मेरा मेरे मेरी मतलब ' + 'અને કે પણ તો જો માટે ની નો ના ને માં થી પર મને મારે મારો મારી એટલે કારણ ' +
+    'आणि किंवा पण कारण जर तर मला माझा माझे म्हणजे ' + 'আর এবং কিন্তু কারণ যদি আমার মানে ' + 'மற்றும் ஆனால் ஏனென்றால் எனக்கு ' + 'మరియు కానీ ఎందుకంటే నాకు ' +
+    'y o pero porque si el la los un una de para con que mi en ' + 'et ou mais parce le les un une de pour avec que mon ma dans ' + 'und oder aber weil wenn der die das ein eine zu für mit mein im').split(' '));
+  function patience(text) {
+    var w = text.toLowerCase().split(' ');
+    return OPEN.has(w[w.length - 1].replace(/[.,…]+$/, '')) || /,$/.test(text) ? 4000 : w.length < 5 ? 1800 : 2800;
+  }
 
   function listen() {
     if (!talking || typing) return;
@@ -165,25 +176,44 @@
     if (queued) { var q = queued; queued = ''; state = 'listening'; said(q); return; }
     if (near) { set('listening', '', excuse); excuse = ''; return; }
     if (!Recognition) { stop('paused'); return; }
-    var r = rec = new Recognition(), words = '', problem = '', sure = 0, still = null;
-    r.lang = lang; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
-    r.onresult = function (e) {
-      words = Array.from(e.results).map(function (x) { return x[0].transcript; }).join(' ').replace(/\s+/g, ' ').trim();
-      sure = Math.max.apply(null, Array.from(e.results).map(function (x) { return x.isFinal ? x[0].confidence || 0 : 0; }));
-      if (words) { quiet = 0; heard(words); clearTimeout(still); still = setTimeout(r.finish, 2000); }
-    };
-    // Some browsers never say that the person has finished: then we do, when the words stop changing or they press I'm done.
+    // The browser may stop at a short pause. That isn't the end: it goes on listening, and the parts are put together, until
+    // they have been quiet for long enough or press I'm done.
+    var parts = '', words = '', problem = '', sure = 0, still = null, over = false, r = rec = { stop: function () {}, abort: function () {} };
+    function all() { return (parts + ' ' + words).replace(/\s+/g, ' ').trim(); }
+    function wait() { clearTimeout(still); if (all()) still = setTimeout(r.finish, patience(all())); }
     r.finish = function () {
-      clearTimeout(still);
+      clearTimeout(still); over = true;
       if (rec !== r) return;
-      try { r.stop(); } catch (e) {}
-      still = setTimeout(function () { if (rec === r) { r.onend(); try { r.abort(); } catch (e) {} } }, 1200);
+      r.stop();
+      still = setTimeout(function () { if (rec === r) { r.abort(); r.over(); } }, 1200);   // some browsers never report the end
     };
-    r.onerror = function (e) { problem = e.error; };
-    r.onend = function () {
+    function hearing() {
+      var h = new Recognition();
+      h.lang = lang; h.interimResults = true; h.continuous = !phone; h.maxAlternatives = 1;
+      h.onresult = function (e) {
+        if (rec !== r) return;
+        words = Array.from(e.results).map(function (x) { return x[0].transcript; }).join(' ');
+        sure = Math.max.apply(null, [sure].concat(Array.from(e.results).map(function (x) { return x.isFinal ? x[0].confidence || 0 : 0; })));
+        if (all()) { quiet = 0; heard(all()); if (!over) wait(); }
+      };
+      h.onerror = function (e) { problem = e.error; };
+      h.onend = function () {
+        if (rec !== r) return;
+        var said_ = all();
+        if (over || !said_ || (problem && problem !== 'no-speech')) { r.over(); return; }
+        parts = said_; words = ''; problem = '';      // only a pause
+        try { hearing(); } catch (e) { r.over(); }
+      };
+      r.stop = function () { try { h.stop(); } catch (e) {} };
+      r.abort = function () { h.onend = h.onresult = h.onerror = null; try { h.abort(); } catch (e) {} };
+      // Chrome and Edge can listen to the cleaned sound itself; where that isn't possible they use the microphone directly.
+      if (ears && ownTrack && Ears.track()) { try { h.start(Ears.track()); return; } catch (e) { ownTrack = false; } }
+      h.start();
+    }
+    r.over = function () {
       clearTimeout(still);
       if (rec !== r) return;
-      rec = null;
+      rec = null; words = all();
       if (words && sure > 0 && sure < 0.4 && words.split(' ').length < 3) { miss(words, 'noise'); return; }  // mostly noise
       if (words) { if (ears && !trust) judge(words); else said(words); return; }
       if (ears && ownTrack && problem && problem !== 'no-speech' && problem !== 'aborted' && problem !== 'network') { ownTrack = false; listen(); return; }
@@ -195,11 +225,7 @@
     };
     set('listening', '', excuse); excuse = '';
     if (ears) Ears.begin();
-    try {
-      // Chrome and Edge can listen to the cleaned sound itself; where that isn't possible they use the microphone directly.
-      if (ears && ownTrack && Ears.track()) { try { r.start(Ears.track()); return; } catch (e) { ownTrack = false; } }
-      r.start();
-    } catch (e) { rec = null; stop('paused'); }
+    try { hearing(); } catch (e) { rec = null; stop('paused'); }
   }
 
   function miss(text, who) {  // something that wasn't for me: say so and go on, but not for ever

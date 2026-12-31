@@ -42,16 +42,30 @@ WORDS_DIGEST = "43232c1d13013d37317163baec3135bd771a186a4356f28c889bab453bb0e891
 FILES = ("encoder_model.ort", "decoder_model_merged.ort", "tokens.txt")
 LANGUAGES = ("en",)
 
-# Seconds. A finished sentence is answered after TURN of silence; one that breaks off ("remind me to…") gets LONGER.
-PAUSE, TURN, LONGER, BEFORE, LONGEST = .25, .6, 1.2, .6, 30
+# Seconds of silence that end a turn. "Yes" or a question is answered after TURN. Somebody who is telling something stops to
+# think, so they get THINK, and a sentence that breaks off ("remind me to…") gets LONGER.
+PAUSE, TURN, THINK, LONGER, BEFORE = .25, .8, 2, 3, .6
+# A long talk is written down in parts of PART or more, cut where they paused, or at LONGEST when they don't. MOST is the end.
+PART, LONGEST, MOST, AGAIN = 12, 30, 300, .3
 SURE = .5             # talking for this long over the assistant is an interruption, not a cough
 MAX_CALLS, MAX_MINUTES, MAX_FRAME = 3, 60, 16000   # open at once per person; per connection; bytes in one message
-UNFINISHED = re.compile(r"(?:,|\b(?:and|or|but|so|because|if|when|the|a|an|to|of|for|with|about|at|in|on|my|your|is|are|that|um|uh|er|like))[\s.…]*$", re.I)
+UNFINISHED = re.compile(r"(?:[,:;]|\b(?:and|or|but|so|because|if|when|the|a|an|to|of|for|with|about|at|in|on|my|your|is|are|that|um|uh|er|like|said|says|then|we|I|he|she|they|we're|I'm|can|could|should|would|will|this|these|our|their|his|her|from|as|than))[\s.…]*$", re.I)
 
 
 def patience(words: str) -> float:
     """How much silence means that they are done, given what they said so far."""
-    return LONGER if UNFINISHED.search(words) else TURN
+    if UNFINISHED.search(words):
+        return LONGER
+    if words.rstrip().endswith("?") or len(words.split()) <= 4:
+        return TURN
+    return THINK if words.rstrip().endswith((".", "!")) else LONGER
+
+
+def whose(parts: list[str]) -> str:
+    """One answer for a talk that was checked in parts. A short part that can't be told apart follows the others."""
+    if "both" in parts or ("other" in parts and "me" in parts):
+        return "both"
+    return next((w for w in ("other", "me") if w in parts), parts[-1] if parts else "me")
 
 
 class Listener:
@@ -109,11 +123,13 @@ class Turns:
     """Decides when somebody started talking, paused, and is done. No models here, only counting.
 
     feed() returns what happened: "start", "sure" (talking for a while), "pause" (work out the words now) and "end".
+    In a long talk also "keep" (they went on, and the words of that pause stand) and "cut" (write down `piece`, they go on).
     After "pause" the words are awaited: the turn doesn't end before decided() was called."""
 
     def __init__(self, talking):
         self.talking, self.before, self.parts = talking, [], []
         self.on, self.size, self.silence, self.need, self.known, self.sure, self.full, self.number = False, 0, 0.0, TURN, False, False, False, 0
+        self.total, self.piece = 0, None
 
     def feed(self, sound) -> list[str]:
         seconds, out = len(sound) / RATE, []
@@ -127,18 +143,26 @@ class Turns:
             self.on, self.parts, self.before = True, self.before, []
             self.size, self.silence, self.known, self.sure, self.full = sum(map(len, self.parts)), 0.0, False, False, False
             self.number += 1
-            self.began = self.size - len(sound)
+            self.began, self.total = self.size - len(sound), 0
             return ["start"]
         if self.full:                        # they have talked for very long: answer what we have
             return ["end"] if self.known else []
         self.parts.append(sound)
         self.size += len(sound)
-        if self.size >= LONGEST * RATE:
+        self.total += len(sound)
+        if self.total >= MOST * RATE:
             self.full, self.known = True, False
             self.number += 1
             return ["pause"]
+        if self.size >= LONGEST * RATE:
+            self.piece = self.sound()
+            self._from_here(0)
+            return ["cut"]
         if now:
             if self.silence >= PAUSE:        # they went on: the words worked out for the pause are only the first half
+                if self.known and self.size >= PART * RATE:
+                    out.append("keep")
+                    self._from_here(AGAIN)
                 self.known = False
                 self.number += 1
             self.silence = 0.0
@@ -152,6 +176,16 @@ class Turns:
         if self.known and self.silence >= self.need:
             out.append("end")
         return out
+
+    def _from_here(self, seconds: float) -> None:
+        """What came before is written down: hold on to the last moment only, so that no word loses its beginning."""
+        kept, size = [], 0
+        while self.parts and size < seconds * RATE:
+            kept.insert(0, self.parts.pop())
+            size += len(kept[0])
+        self.parts, self.size, self.began = kept, size, -SURE * RATE
+        self.known = False
+        self.number += 1
 
     def decided(self, number: int, need: float) -> bool:
         """The words of that pause are known. False when the person has gone on talking since."""
@@ -244,6 +278,7 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
         import numpy as np
         turns = Turns(await run_in_threadpool(app.state.listener.talking))
         until, on, found = time.monotonic() + MAX_MINUTES * 60, True, {}
+        kept: list[dict] = []                # the parts of a long talk that are written down already
         await ws.send_json({"t": "ready"})
 
         def work_out(sound) -> dict:
@@ -269,8 +304,11 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
             return job
 
         async def finish() -> None:
-            out = dict(found)
+            parts = [p for p in (*kept, found) if p.get("text")]
+            out = {**found, "text": " ".join(p["text"] for p in parts), "who": whose([p["who"] for p in parts])}
             turns.clear()
+            kept.clear()
+            found.clear()
             await ws.send_json({"t": "heard", **out} if out.get("text") else {"t": "nothing", **({"failed": True} if out.get("failed") else {})})
 
         while time.monotonic() < until:
@@ -287,6 +325,13 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
                 for event in turns.feed(np.frombuffer(data, "<i2").astype("float32") / 32768):
                     if event == "pause":
                         start_pause()
+                    elif event == "keep":
+                        kept.append(dict(found))
+                    elif event == "cut":     # what they say meanwhile waits in the connection
+                        try:
+                            kept.append(await run_in_threadpool(work_out, turns.piece))
+                        except Exception:
+                            log.exception("a part could not be written down")
                     elif event == "end":
                         await finish()
                     else:
@@ -301,6 +346,7 @@ def register(app: FastAPI, templates, h: SimpleNamespace) -> None:
             if "on" in told and bool(told["on"]) != on:
                 on = bool(told["on"])
                 turns.clear()
+                kept.clear()
             if told.get("done"):             # the person pressed "I'm done"
                 if turns.on:
                     turns.number += 1        # what is being worked out for an earlier pause doesn't count any more
