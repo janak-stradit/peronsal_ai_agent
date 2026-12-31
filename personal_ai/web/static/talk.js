@@ -9,7 +9,7 @@
   var history_ = window.history;   // `history` is the conversation here
   var turn = 0, rec = null, quiet = 0, live = null, request = null;
   // Only the person's voice, when they taught it (see my-voice.js). Otherwise listening works as it always did.
-  var picky = body.hasAttribute('data-only-me') && window.Ears && Ears.can, ears = false, ownTrack = true, ignored = 0, check = 0, calls = 0, excuse = '';
+  var picky = body.hasAttribute('data-only-me') && window.Ears && Ears.can, ears = false, ownTrack = true, ignored = 0, check = 0, calls = 0, excuse = '', trust = false;   // trust: they told us it was them, so stop checking
   // Live listening. near: it is on in this call. queued: words that came while an answer was being worked on.
   var near = false, queued = '', saying = null, idle = null;
   // The language we talk in, remembered on this device. English is in the person's own accent when the browser is set to one.
@@ -123,9 +123,9 @@
     },
     heard: function (d) {
       if (!talking || muted) return;
-      if (d.who === 'other' || d.who === 'both' || (d.who === 'unsure' && pending)) {
+      if (!mine(d.who)) {
         Voice.duck(false);
-        if (state === 'listening') set('listening', '', d.who === 'other' ? 'I heard someone else and ignored it. Go ahead.' : d.who === 'both' ? 'Someone else was talking too. Please say that again.' : 'That was too short to know it was you. Say a few more words, or use the buttons.');
+        if (state === 'listening') { set('listening'); missed(d.text, d.who); }
         return;
       }
       if (state === 'thinking') { more(d.text); return; }
@@ -134,6 +134,19 @@
     },
     lost: function () { if (!talking) return; near = false; Live.close(); if (state === 'listening' || state === 'muted') { if (Recognition) listen(); else stop('paused'); } }
   };
+  function mine(who) { return trust || who === 'me' || who === 'unknown' || (who === 'unsure' && !pending); }   // a yes needs to be surely theirs
+  // Words that were not taken as theirs stay on the screen, with a way to say that they were.
+  function missed(text, who) {
+    var old = $('log').querySelector('.missed'); if (old) old.remove();
+    var box = el('div', '', 'missed');
+    box.append(el('span', who === 'other' ? 'This sounded like someone else, so I left it:' : who === 'both' ? 'Someone else was talking too, so I left this:' : who === 'noise' ? "I'm not sure I heard this right:" : "I'm not sure this was you:"), el('b', text),
+      button(who === 'noise' ? "Yes, that's right" : 'That was me', 'btn-main', function () {
+        if (state === 'thinking') return;
+        if (who !== 'noise') { trust = true; $('note').textContent = "I won't check whose voice it is until you reload this page."; $('note').hidden = false; }
+        box.remove(); if (state === 'speaking') interrupt(); said(text, '', who !== 'noise');
+      }));
+    add(box);
+  }
   // They went on talking after we had started on an answer: take both parts together. A yes that is under way is never cut off.
   function more(text) {
     if (!request || request.fixed) { queued = (queued + ' ' + text).trim(); return; }
@@ -152,19 +165,27 @@
     if (queued) { var q = queued; queued = ''; state = 'listening'; said(q); return; }
     if (near) { set('listening', '', excuse); excuse = ''; return; }
     if (!Recognition) { stop('paused'); return; }
-    var r = rec = new Recognition(), words = '', problem = '', sure = 0;
+    var r = rec = new Recognition(), words = '', problem = '', sure = 0, still = null;
     r.lang = lang; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
     r.onresult = function (e) {
       words = Array.from(e.results).map(function (x) { return x[0].transcript; }).join(' ').replace(/\s+/g, ' ').trim();
       sure = Math.max.apply(null, Array.from(e.results).map(function (x) { return x.isFinal ? x[0].confidence || 0 : 0; }));
-      if (words) { quiet = 0; heard(words); }
+      if (words) { quiet = 0; heard(words); clearTimeout(still); still = setTimeout(r.finish, 2000); }
+    };
+    // Some browsers never say that the person has finished: then we do, when the words stop changing or they press I'm done.
+    r.finish = function () {
+      clearTimeout(still);
+      if (rec !== r) return;
+      try { r.stop(); } catch (e) {}
+      still = setTimeout(function () { if (rec === r) { r.onend(); try { r.abort(); } catch (e) {} } }, 1200);
     };
     r.onerror = function (e) { problem = e.error; };
     r.onend = function () {
+      clearTimeout(still);
       if (rec !== r) return;
       rec = null;
-      if (words && sure > 0 && sure < 0.4) { miss("I didn't catch that. Please say it again."); return; }  // mostly noise
-      if (words) { if (ears) judge(words); else said(words); return; }
+      if (words && sure > 0 && sure < 0.4 && words.split(' ').length < 3) { miss(words, 'noise'); return; }  // mostly noise
+      if (words) { if (ears && !trust) judge(words); else said(words); return; }
       if (ears && ownTrack && problem && problem !== 'no-speech' && problem !== 'aborted' && problem !== 'network') { ownTrack = false; listen(); return; }
       if (problem === 'not-allowed' || problem === 'service-not-allowed') { stop('blocked'); return; }
       if (problem === 'audio-capture') { stop('blocked', 'I can\'t find a microphone', 'Connect one, or type to me instead.'); return; }
@@ -181,24 +202,22 @@
     } catch (e) { rec = null; stop('paused'); }
   }
 
-  function miss(why) {  // something that wasn't for me: say so and go on, but not for ever
+  function miss(text, who) {  // something that wasn't for me: say so and go on, but not for ever
     forget();
     if (++ignored > 12) { ignored = 0; stop('paused', "It's noisy around you", 'I kept hearing other sounds. Tap the button when you want to go on.'); return; }
-    excuse = why; listen();
+    listen(); missed(text, who);
   }
 
   // Were those words the person's? Anything that wasn't is dropped, and never sent on.
   function judge(words) {
-    var mine = ++check;
+    var now = ++check;
     Ears.who().then(function (who) {
-      if (mine !== check || state !== 'listening') return;
-      if (who === 'me' || who === 'unknown') {
+      if (now !== check || state !== 'listening') return;
+      if (mine(who)) {
         if (who === 'unknown') { $('note').textContent = "I couldn't check whose voice that was, so I listened to it."; }
         said(words, '', who === 'unknown'); return;
       }
-      miss(who === 'other' ? 'I heard someone else and ignored it. Go ahead.'
-        : who === 'both' ? 'Someone else was talking too. Please say that again.'
-        : pending ? "That was too short to know it was you. Say a few more words, or use the buttons." : 'That was too short to know it was you. Say a few more words.');
+      miss(words, who);
     });
   }
 
@@ -245,6 +264,7 @@
   function said(text, shown, keepNote) {
     if (state === 'thinking') return;
     hush(); silence(); heard(shown || text, true); quiet = ignored = 0;
+    var left = $('log').querySelector('.missed'); if (left) left.remove();
     if (keepNote) $('note').hidden = false;
     var mine = ++turn, before = history.slice(-12), form = new FormData(), asked = pending, back = undo, ended = state === 'done';
     history.push({ role: 'user', text: text });
@@ -406,7 +426,7 @@
   }
   $('start').addEventListener('click', function () {
     if (state === 'listening' && near) Live.tell({ done: true });
-    else if (state === 'listening') { if (rec) try { rec.stop(); } catch (e) {} }
+    else if (state === 'listening') { if (rec) rec.finish(); }
     else if (state === 'speaking' && talking) interrupt();
     else if (state === 'thinking') cancel();
     else if (state === 'muted') $('mute').click();

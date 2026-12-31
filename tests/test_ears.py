@@ -26,12 +26,13 @@ def wav(seconds=2.0, rate=16000, tone=200, channels=1):
 class Decision(unittest.TestCase):
     def test_short_medium_long(self):
         always = lambda score: lambda a, b: score
-        for seconds, score, expected in ((.2, .9, "unsure"), (.5, .4, "me"), (.5, .1, "unsure"), (1, .4, "me"), (1, .3, "other"),
-                                         (2, .4, "other"), (2, .5, "me"), (6, .6, "me"), (6, .2, "other"), (6, .35, "other")):
+        for seconds, score, expected in ((.2, .9, "unsure"), (.5, .4, "me"), (.5, .1, "unsure"), (1, .4, "me"), (1, .3, "unsure"), (1, .2, "other"),
+                                         (2, .4, "unsure"), (2, .1, "other"), (2, .5, "me"), (6, .6, "me"), (6, .2, "other"), (6, .35, "unsure")):
             self.assertEqual(ears.verdict(seconds, always(score)), expected, (seconds, score))
 
     def test_somebody_else_talked_as_well(self):
         self.assertEqual(ears.verdict(6, lambda a, b: .7 if b <= 3 else .55 if b - a > 2 else .1), "both")
+        self.assertEqual(ears.verdict(6, lambda a, b: .1 if a == 3 else .6), "me")       # one odd moment
 
     def test_reading_and_pauses(self):
         sound, rate = ears.read_wav(wav(1, 48000))

@@ -45,7 +45,8 @@ MAX_BYTES, MAX_CALLS, WINDOW = 1_000_000, 300, 600   # per recording; per person
 
 # How alike two voices must be, from 0 to 1. Measured on 7 people (4 to 14 seconds each), with and without a fan: with 1.5 seconds
 # or more, .42 refused the right person in 0 to 5 of 100 tries and let somebody else in in about 5 of 100. Below .7 seconds
-# nobody can be told apart reliably, so there the answer is me or unsure, never other.
+# nobody can be told apart reliably, so there the answer is me or unsure, never other. Another language or microphone than the one
+# the voice was learned with lowers the numbers, so other is only said when it is clear; in between it is unsure.
 LONG, SHORT, TINY, ALIKE, STRANGER = .42, .38, .33, .5, .25
 
 
@@ -57,12 +58,12 @@ def verdict(seconds: float, alike) -> str:
     if seconds < .7:
         return "me" if whole >= TINY else "unsure"
     if seconds < 3:
-        return "me" if whole >= (LONG if seconds >= 1.5 else SHORT) else "other"
+        return "me" if whole >= (LONG if seconds >= 1.5 else SHORT) else "other" if whole < STRANGER else "unsure"
     n = int((seconds - 1.5) / .75) + 1
     parts = [alike(i * .75, i * .75 + 1.5) for i in range(n)]
-    if max(parts) >= LONG and min(parts) < STRANGER:
+    if max(parts) >= LONG and sum(p < STRANGER for p in parts) >= 2:   # one odd moment is a cough, not a person
         return "both"
-    return "me" if whole >= LONG else "other"
+    return "me" if whole >= LONG else "other" if whole < STRANGER else "unsure"
 
 
 def read_wav(data: bytes):
@@ -134,7 +135,12 @@ class Ears:
         import numpy as np
         mine = np.frombuffer(known, "<f4")
         sound = speech(sound, rate)
-        return verdict(len(sound) / rate, lambda a, b: float(self.numbers(sound[int(a * rate):int(b * rate)], rate) @ mine))
+        alike = lambda a, b: float(self.numbers(sound[int(a * rate):int(b * rate)], rate) @ mine)
+        seconds = len(sound) / rate
+        out = verdict(seconds, alike)
+        if out != "me":                      # to see why somebody is ignored; never what was said
+            log.warning("whose voice: %s, %.1f s of speech, alike %.2f", out, seconds, alike(0, seconds) if seconds >= .35 else 0)
+        return out
 
 
 def download(folder: Path = FOLDER) -> Path:

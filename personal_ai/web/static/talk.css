@@ -86,3 +86,4 @@
   .log p:not(.you):last-of-type { margin-top: 0; border-bottom-left-radius: 4px; } .log p:not(.you):last-of-type::before { display: none; }
 }
 @media (min-width: 640px) and (orientation: landscape) and (min-height: 641px) { .log p:not(.you):last-of-type { font-size: 26px; padding: 22px 26px; } .talk h1 { font-size: 38px; } }
+.missed { display: grid; gap: 8px; justify-items: start; background: #2B4E57; border-radius: 20px; padding: 14px 16px; color: #C9DADD; font-size: 15px; } .missed b { color: #fff; font-size: 19px; font-weight: 600; overflow-wrap: anywhere; } .missed .btn-main { min-height: 44px; }
