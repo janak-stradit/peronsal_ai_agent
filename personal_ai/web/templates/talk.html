@@ -15,6 +15,7 @@
   <script src="/static/voice.js" defer></script>
   {% if only_me %}<script src="/static/ears.js" defer></script>{% endif %}
   {% if live_ears() %}<script src="/static/live.js" defer></script>{% endif %}
+  <script src="/static/screens.js" defer></script>
   <script src="/static/talk.js" defer></script>
 </head>
 <body class="app talk" data-state="ready" data-name="{{ first_name }}"{% if own_voice() %} data-own-voice="{{ own_voice() }}"{% endif %}{% if only_me %} data-only-me{% endif %}{% if user.keep_talks %} data-keep{% endif %}{% if live_ears() %} data-live="{{ live_ears() }}"{% endif %}>
@@ -37,6 +38,7 @@
     <button type="button">I want to teach you something new</button>
   </div>
   <div class="log" id="log" role="log" aria-label="Conversation" tabindex="0"></div>
+  <section id="screen" class="screen" aria-label="On your screen" hidden></section>
   <div id="card"></div>
   <p class="talk-note" id="note" hidden></p>
   <p class="small" id="privacy">{% if live_ears() %}In {{ live_names() }}, your voice stays in this app. In other languages, your browser{% else %}Your browser{% endif %} may send your voice to its maker to understand it. <button type="button" id="more">What happens to my voice?</button></p>

@@ -314,7 +314,7 @@
 
   // An answer that is still being written: each sentence is shown and read out as it comes.
   function aloud(c) {
-    var p = add(el('p')), text = '', at = 0, rest = el('span', '', 'rest'), entry = { role: 'assistant', text: '' }, me = { said: false, entry: entry }, out;
+    var p = add(el('p')), text = '', at = 0, looks = [], rest = el('span', '', 'rest'), entry = { role: 'assistant', text: '' }, me = { said: false, entry: entry }, out;
     p.lang = c; history.push(entry); hush();
     function show() { rest.textContent = text.slice(at); p.replaceChildren(text.slice(0, at), rest); keepUp(); }
     if (typing || !talking || (c !== 'en' && !Voice.has(tag(c)))) { at = Infinity; read = 1; }
@@ -322,9 +322,11 @@
       set('speaking'); read = 0;
       out = Voice.open(function () { if (saying === me) saying = null; if (me.end) me.end(); }, tag(c), function (piece) {
         var i = text.indexOf(piece, at); if (i < 0) return;
-        read = at / text.length; at = i + piece.length; show();
+        read = at / text.length; at = i + piece.length; show(); feel();
       });
     }
+    function feel() { while (looks.length && looks[0][0] < at) Screens.feel(looks.shift()[1]); }   // when those words are read, not when they were written
+    me.look = function (mood) { looks.push([text.length, mood]); if (!out) Screens.feel(mood); };
     me.silent = !out;
     me.add = function (s) { text += (text ? ' ' : '') + s; entry.text = text; show(); if (out) out.add(s); };
     me.done = function (then) { me.end = then; if (out) out.end(); else { saying = null; then(); } };
@@ -348,9 +350,22 @@
     });
   }
 
+  // A step on the screen, read out. It is on the screen already, so it isn't written into the conversation.
+  function readStep(step) {
+    hush(); silence();
+    if (typing || !talking || muted) return;
+    if (code !== 'en' && !Voice.has(tag(code))) { listen(); return; }
+    set('speaking'); Voice.speak(step, listen, tag(code), function () {});
+  }
+  Screens.start({ ask: function (text, shown) { if (state === 'thinking') return; if (talking || typing) said(text, shown); else start(text); },
+    step: function (step) { if (state !== 'thinking') readStep(step); } });
+
   // ---------------------------------------------------------------- one turn
   function said(text, shown, keepNote) {
     if (state === 'thinking') return;
+    var step = shown || pending ? null : Screens.hear(text);
+    if (step) { forget(); quiet = ignored = 0; readStep(step); return; }
+    Screens.feel();
     hush(); silence(); heard(shown || text, true); quiet = ignored = 0;
     var row = $('log').querySelector('.you:last-of-type'), spoken = !typing && !shown;
     var left = $('log').querySelector('.missed'); if (left) left.remove();
@@ -363,14 +378,17 @@
     pending = undo = null;  // each yes is used once, even if the call ends before the answer comes back
     if (ended) state = 'thinking'; else set('thinking');   // the list of what we did stays where it is
     var mineToo = request = new AbortController(); request.fixed = !!(asked || back);
-    var talk = null; form.append('stream', '1');
+    var talk = null, looks = [], screen = false; form.append('stream', '1'); form.append('screen', Screens.about());
     var timer = setTimeout(function () { mineToo.abort(); }, 75000), slow = setTimeout(function () { if (mine === turn && state === 'thinking') $('hint').textContent = 'The AI is slow to answer right now. I\'m still trying.'; }, 6000);
     fetch('/api/talk', { method: 'POST', body: form, signal: mineToo.signal }).then(function (r) {
       if (r.redirected) { location.href = '/login'; throw 0; }
       if (!/json/.test(r.headers.get('content-type') || '')) throw new Error('This page is out of date. Please reload it.');
       if (r.ok && /ndjson/.test(r.headers.get('content-type'))) return lines(r, function (d) {
         if (mine !== turn) return;
-        if (!talk) talk = aloud(code);
+        if (d.screen) { screen = true; Screens.show(d.screen, tag(code)); keepUp(); }
+        if (d.mood) { if (talk) talk.look(d.mood); else looks.push(d.mood); }
+        if (!d.say) return;
+        if (!talk) { talk = aloud(code); looks.forEach(talk.look); }
         talk.add(d.say);
       });
       return r.json().then(function (d) { return r.ok ? d : { say: d.detail || 'Something went wrong. Please try again.', keep: true }; });
@@ -384,6 +402,8 @@
       request = null;
       if (d.heard && row) { row.textContent = d.heard; history.forEach(function (h) { if (h.role === 'user' && h.text === text) h.text = d.heard; }); }
       if (spoken && row) correctable(row);
+      if (d.screen && !screen) Screens.show(d.screen, tag(code)); else if (!d.screen && (d.card || /weather|story/.test(Screens.kind()))) Screens.hide();
+      var first = d.screen ? Screens.first() : null;
       undo = d.done && d.done.undo || null;
       if (d.keep) pending = asked;
       else { pending = d.pending ? { action: d.pending, ready: !!d.card } : null; $('card').replaceChildren(); }
@@ -397,7 +417,7 @@
         var left = d.rest === undefined ? d.say : d.rest, same = (d.lang || code) === code;
         if (left && same) { talk.add(left); left = ''; }
         if (state === 'speaking') set('speaking');
-        talk.done(function () { if (left) say(left, d.private, d.lang); else if (talking && !typing) listen(); else if (!ended) set(typing ? 'typing' : 'ready'); });
+        talk.done(function () { if (left) say(left, d.private, d.lang); else if (first && talking && !typing) readStep(first); else if (talking && !typing) listen(); else if (!ended) set(typing ? 'typing' : 'ready'); });
       }
       if (ended) { wrapUp(); if (!d.undone) $('hint').textContent = d.say; }
       if (d.sources && d.sources.length) showSources(d.sources);
@@ -409,7 +429,7 @@
   // Reads the answer line by line; the last line is the whole of it.
   function lines(r, piece) {
     var reader = r.body.getReader(), decode = new TextDecoder(), rest = '', last = null;
-    function take(line) { if (!line.trim()) return; var d = JSON.parse(line); if (d.say && !d.end) piece(d); else last = d; }
+    function take(line) { if (!line.trim()) return; var d = JSON.parse(line); if (d.end || 'error' in d) last = d; else piece(d); }
     return reader.read().then(function next(x) {
       rest += x.done ? '' : decode.decode(x.value, { stream: true });
       var all = rest.split('\n'); rest = all.pop(); all.forEach(take);
@@ -540,7 +560,7 @@
   $('more').addEventListener('click', function () { $('voiceNote').showModal(); });
   $('end').addEventListener('click', function () {
     turn++; ended = true; if (request) { request.abort(); request = null; }
-    pending = null; stop('ready', 'Talk to you soon', body.hasAttribute('data-keep') ? "You'll find this talk under Past talks." : "I don't keep what we said.");
+    Screens.hide(); Screens.feel(); pending = null; stop('ready', 'Talk to you soon', body.hasAttribute('data-keep') ? "You'll find this talk under Past talks." : "I don't keep what we said.");
     if (did.length) { wrapUp(); $('again').focus(); } else $('start').focus();
   });
   $('bird').addEventListener('click', interrupt);

@@ -141,11 +141,18 @@ def trial(db, deps, user: dict, action: dict, example: str) -> tuple[str, list[s
 
 
 
+def weather_at(conn, deps, place: str) -> tuple[dict, object] | None:
+    """(the place, what the service sent), or None when there is no such place."""
+    spot = deps.geocode(place) if place.strip() else None
+    return (spot, fetch(conn, deps.providers("weather"), {"latitude": spot["latitude"], "longitude": spot["longitude"], "units": "metric"})) if spot else None
+
+
 def _weather(conn, deps, place: str) -> str:
-    spot = deps.geocode(place)
-    if not spot:
-        return f"I couldn't find a place called {place}."
-    data = fetch(conn, deps.providers("weather"), {"latitude": spot["latitude"], "longitude": spot["longitude"], "units": "metric"}).data
+    found = weather_at(conn, deps, place)
+    return weather_words(found[0], found[1].data) if found else f"I couldn't find a place called {place}."
+
+
+def weather_words(spot: dict, data: dict) -> str:
     now, days = data.get("current") or {}, data.get("daily") or []
     return f"{spot['name']}. Now {now.get('temp')}°C, {str(now.get('condition', '')).lower()}. " + " ".join(
         f"{d.get('date')}: {str(d.get('condition', '')).lower()}, {d.get('temp_min')} to {d.get('temp_max')}°C, {d.get('precip_chance')}% chance of rain." for d in days[:4])
