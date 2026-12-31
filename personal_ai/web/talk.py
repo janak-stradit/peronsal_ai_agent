@@ -1023,6 +1023,7 @@ def register(app: FastAPI, h: SimpleNamespace) -> None:
                 out["keep"] = True  # still waiting for a yes on the card that is showing
             return out
 
+        began = clocktime.monotonic()
         try:
             out = decide()
         except ServiceError as e:
@@ -1032,6 +1033,7 @@ def register(app: FastAPI, h: SimpleNamespace) -> None:
         for run_id in runs:
             launch_run(app, run_id)
         out = in_their_language(out)
+        log.warning("talk: answered in %.1f s at %s", clocktime.monotonic() - began, clocktime.strftime("%H:%M:%S"))
         if kept:
             try:
                 with db() as conn:
@@ -1084,6 +1086,15 @@ def register(app: FastAPI, h: SimpleNamespace) -> None:
             if "say" not in line:
                 break
         await job
+
+    @app.post("/api/talk/kept", include_in_schema=False)
+    async def kept_words(request: Request):
+        """The page nearly lost what they said. To find out why: only what the page was doing, never the words."""
+        form = await h.read_form(request)
+        with tx(request) as conn:
+            h.require_user(request, conn)
+        log.warning("talk: words were rescued (the page was %s, same check %s, same call %s)", *(re.sub(r"\W", "", str(form.get(k) or ""))[:12] for k in ("state", "same", "call")))
+        return {}
 
     @app.get("/api/talk/runs/{run_id}", include_in_schema=False)
     def run_state(request: Request, run_id: str):

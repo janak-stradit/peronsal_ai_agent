@@ -8,6 +8,7 @@
   var history = [], pending = null, undo = null, jobs = [], waiting = [];
   var history_ = window.history;   // `history` is the conversation here
   var talkId = newId(), sent = 0, over = 0;   // for past talks. over: the turn that the next one replaces
+  var judging = '', ended = false;   // judging: words whose voice is being checked. ended: they pressed End
   var turn = 0, rec = null, quiet = 0, live = null, request = null;
   // Only the person's voice, when they taught it (see my-voice.js). Otherwise listening works as it always did.
   var picky = body.hasAttribute('data-only-me') && window.Ears && Ears.can, ears = false, ownTrack = true, ignored = 0, check = 0, calls = 0, excuse = '', trust = false;   // trust: they told us it was them, so stop checking
@@ -164,6 +165,13 @@
       }));
     add(box);
   }
+  // The talk stopped before I could answer, for example because another window came in front.
+  function keepWords(text) {
+    var old = $('log').querySelector('.missed'); if (old) old.remove();
+    var box = el('div', '', 'missed');
+    box.append(el('span', 'I stopped listening before I could answer this:'), el('b', text), button('Answer it now', 'btn-main', function () { box.remove(); if (talking) said(text); else start(text); }));
+    add(box);
+  }
   function post(url, fields) {
     var form = new FormData(); form.append('csrf', $('csrf').value);
     Object.keys(fields).forEach(function (k) { form.append(k, fields[k]); });
@@ -282,9 +290,17 @@
 
   // Were those words the person's? Anything that wasn't is dropped, and never sent on.
   function judge(words) {
-    var now = ++check;
+    var now = ++check, asked = calls; judging = words;
+    $('hint').textContent = 'One moment…';
     Ears.who(code).then(function (who) {
-      if (now !== check || state !== 'listening') return;
+      if (judging === words) judging = '';
+      if (ended || typing) return;            // they pressed End, or type now
+      if (now !== check || state !== 'listening') {   // something else happened meanwhile: what they said is still not lost
+        if (!mine(who)) return;
+        post('/api/talk/kept', { state: state, same: now === check ? 1 : 0, call: asked === calls ? 1 : 0 });
+        if (state === 'listening') said(words); else if (state === 'thinking' || state === 'speaking') queued = (queued + ' ' + words).trim(); else keepWords(words);
+        return;
+      }
       if (mine(who)) {
         if (who === 'unknown') { $('note').textContent = "I couldn't check whose voice that was, so I listened to it."; }
         said(words, '', who === 'unknown'); return;
@@ -348,7 +364,7 @@
     if (ended) state = 'thinking'; else set('thinking');   // the list of what we did stays where it is
     var mineToo = request = new AbortController(); request.fixed = !!(asked || back);
     var talk = null; form.append('stream', '1');
-    var timer = setTimeout(function () { mineToo.abort(); }, 75000);
+    var timer = setTimeout(function () { mineToo.abort(); }, 75000), slow = setTimeout(function () { if (mine === turn && state === 'thinking') $('hint').textContent = 'The AI is slow to answer right now. I\'m still trying.'; }, 6000);
     fetch('/api/talk', { method: 'POST', body: form, signal: mineToo.signal }).then(function (r) {
       if (r.redirected) { location.href = '/login'; throw 0; }
       if (!/json/.test(r.headers.get('content-type') || '')) throw new Error('This page is out of date. Please reload it.');
@@ -363,7 +379,7 @@
       // The words may have reached the server, so a change is never sent twice by itself.
       return { say: e instanceof TypeError || e.name === 'AbortError' ? 'I lost the connection. Check your routines before asking again.' : e.message };
     }).then(function (d) {
-      clearTimeout(timer);
+      clearTimeout(timer); clearTimeout(slow);
       if (!d || mine !== turn) return;
       request = null;
       if (d.heard && row) { row.textContent = d.heard; history.forEach(function (h) { if (h.role === 'user' && h.text === text) h.text = d.heard; }); }
@@ -443,7 +459,7 @@
   function start(first) {  // first: an idea that was tapped, said for the person
     var live_ = window.Live && Live.can && (body.dataset.live || '').split(' ').indexOf(code) >= 0;
     if (!Recognition && !live_) { type(true, "This browser can't listen, so please type to me. Chrome, Edge and Safari can."); if (first) said(first); return; }
-    talking = true; typing = false; quiet = 0;
+    talking = true; typing = ended = false; quiet = 0;
     if (state === 'blocked') $('card').replaceChildren();
     var unlocked = Voice.unlock(), ready = unlocked;   // on the tap itself: phones require that
     var call = ++calls;
@@ -523,7 +539,7 @@
   $('again').addEventListener('click', function () { start(); setTimeout(function () { $('start').focus(); }, 60); });
   $('more').addEventListener('click', function () { $('voiceNote').showModal(); });
   $('end').addEventListener('click', function () {
-    turn++; if (request) { request.abort(); request = null; }
+    turn++; ended = true; if (request) { request.abort(); request = null; }
     pending = null; stop('ready', 'Talk to you soon', body.hasAttribute('data-keep') ? "You'll find this talk under Past talks." : "I don't keep what we said.");
     if (did.length) { wrapUp(); $('again').focus(); } else $('start').focus();
   });
@@ -540,6 +556,13 @@
     if (text && state !== 'thinking') { $('words').value = ''; said(text); }
   });
   // Leaving the page or the app switches the microphone off.
-  document.addEventListener('visibilitychange', function () { if (document.hidden && talking) stop('paused'); });
+  // Behind another window I finish what they asked. I only stop listening, and only when they stay away.
+  var away = null;
+  function leave() {
+    if (!document.hidden || !talking) return;
+    if (judging || /thinking|speaking/.test(state) || (live && live.textContent)) { away = setTimeout(leave, 2000); return; }
+    stop('paused');
+  }
+  document.addEventListener('visibilitychange', function () { clearTimeout(away); if (document.hidden && talking) away = setTimeout(leave, 15000); });
   window.addEventListener('pagehide', function () { stop('ready'); });
 })();
