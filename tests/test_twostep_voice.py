@@ -79,10 +79,12 @@ class Speaking(WebTestBase):
         self.client.get("/login")
         self.assertEqual(self.post("/api/talk/voice", {"text": "hi"}).status_code, 303)
         self.login_html(self.make_user()["email"])
-        self.app.state.speaker = mock.Mock(ready=False)
+        self.app.state.speaker = mock.Mock(languages=lambda: [])
         self.assertEqual(self.post("/api/talk/voice", {"text": "hi"}).status_code, 404)
-        self.app.state.speaker = mock.Mock(ready=True, say=lambda t: b"RIFF" + t.encode())
+        self.app.state.speaker = mock.Mock(languages=lambda: ["en", "gu"], say=lambda t, lang: b"RIFF" + (lang * (lang != "en") + t).encode())
         self.assertEqual(self.post("/api/talk/voice", {"text": "hi"}).content, b"RIFFhi")
+        self.assertEqual(self.post("/api/talk/voice", {"text": "કેમ છો", "lang": "gu"}).content, "RIFFguકેમ છો".encode())
+        self.assertEqual(self.post("/api/talk/voice", {"text": "hi", "lang": "hi"}).status_code, 404)   # that voice isn't there
         self.assertEqual(self.post("/api/talk/voice", {"text": "x" * 601}).status_code, 400)
         self.assertEqual(self.client.post("/api/talk/voice", data={"text": "hi"}).status_code, 400)  # no CSRF token
 
@@ -148,6 +150,25 @@ class Router(unittest.TestCase):
         with mock.patch.dict(os.environ, {"LLM_PROVIDER": "zerouter", "ZEROUTER_LLM_MODEL": "", "ZEROUTER_API_BASE": ""}):
             s = load_settings()
         self.assertEqual((s.model_filter, s.model_writer, s.zerouter_api_base), ("gpt-6.2-sol", "gpt-6.2-sol", "https://api.zerouter.ai/v1"))
+
+
+
+class Voices(unittest.TestCase):
+    def test_every_language_of_the_conversation_has_a_voice(self):
+        from personal_ai.web import languages, voice
+        self.assertEqual({"en", *voice.OTHERS}, set(languages.LANGUAGES))
+        self.assertEqual({name for name, _ in voice.OTHERS.values()}, set(voice.FILES))
+        self.assertEqual(set(voice.DEGREES), set(languages.LANGUAGES))
+        self.assertEqual(voice.for_ears("આજે 30°C છે", "gu"), "આજે 30 ડિગ્રી છે")
+        self.assertEqual(voice.for_ears("um 7:00", "de"), "um 7:00")          # the English way to say a time is only for English
+
+    def test_they_speak(self):
+        from personal_ai.web import voice
+        s = voice.Speaker("en_US-kristin-medium")
+        for c, words in (("gu", "કેમ છો?"), ("hi", "कैसे हो?"), ("ta", "வணக்கம்"), ("gu", "આવજો!")):
+            if c in s.languages():
+                self.assertGreater(len(s.say(words, c)), 10_000, c)
+        self.assertLessEqual(len(s._others), voice.LOADED)
 
 
 if __name__ == "__main__":

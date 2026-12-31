@@ -17,7 +17,7 @@
   {% if live_ears() %}<script src="/static/live.js" defer></script>{% endif %}
   <script src="/static/talk.js" defer></script>
 </head>
-<body class="app talk" data-state="ready" data-name="{{ first_name }}"{% if own_voice() %} data-own-voice{% endif %}{% if only_me %} data-only-me{% endif %}{% if live_ears() %} data-live{% endif %}>
+<body class="app talk" data-state="ready" data-name="{{ first_name }}"{% if own_voice() %} data-own-voice="{{ own_voice() }}"{% endif %}{% if only_me %} data-only-me{% endif %}{% if live_ears() %} data-live{% endif %}>
 <section class="room">
   <header class="talk-head">
     <a href="/dashboard">{{ icon("arrow-left") }}Today</a>
@@ -59,9 +59,10 @@
 <dialog class="voice-note" id="voiceNote" aria-labelledby="voiceTitle">
   <h2 id="voiceTitle">What happens to your voice</h2>
   {% if live_ears() %}<p>When we talk English, I turn your voice into words myself and then throw the sound away. Only the words go to the AI that answers you.</p>{% endif %}
-  <p>{% if live_ears() %}In other languages, or if my own listening isn't available,{% else %}To understand you,{% endif %} your browser may send your voice to its maker, such as Google or Apple. In languages other than English it may also send my answers there, to read them out.</p>
+  <p>{% if live_ears() %}In other languages, or if my own listening isn't available,{% else %}To understand you,{% endif %} your browser may send your voice to its maker, such as Google or Apple.{% if (own_voice() or '').split()|length < 10 %} In languages I have no voice of my own for, it may also send my answers there, to read them out.{% endif %}</p>
   <p>{% if live_ears() %}{% if only_me %}I also check that it's you.{% endif %}{% elif only_me %}I use the sound only to check that it's you, then throw it away.{% else %}I only receive the words.{% endif %} I don't store the conversation. I do note what I couldn't do and what you search for, in a few words, on your <a href="/skills">Skills page</a>, where you can delete it.</p>
   {% if own_ears() %}<p><a href="/my-voice">{{ "I only listen to your voice" if only_me else "Noisy around you? Let me listen only to your voice" }}</a></p>{% endif %}
+  {% if (own_voice() or "").split()|length > 1 %}<p style="font-size:13px">{{ voice_credits }}</p>{% endif %}
   <form method="dialog"><button class="btn-main">OK</button></form>
 </dialog>
 <noscript><p class="talk-note">Talking needs JavaScript. You can still <a href="/dashboard">use the Today page</a>.</p></noscript>

@@ -1,7 +1,7 @@
 /* Speaking. The assistant's own voice from the server when it is set up, else the most natural one the device has.
    Voice.speak(text, done) reads it out; Voice.open(done) does so for an answer that is still being written; Voice.stop() ends it; Voice.unlock() must run on a tap (phones require that). */
 (function () {
-  var own = !!(document.body && document.body.hasAttribute('data-own-voice')), synth = window.speechSynthesis;
+  var own = (document.body && document.body.getAttribute('data-own-voice') || '').split(' ').filter(Boolean), synth = window.speechSynthesis;
   var Ctx = window.AudioContext || window.webkitAudioContext, ctx = null, gain = null, turn = 0, source = null, loads = null;
   var lang = /^en\b/i.test(navigator.language || '') ? navigator.language : 'en-US';
 
@@ -30,9 +30,10 @@
   }
   if (synth) synth.getVoices();  // some browsers load the list only when asked
 
-  function load(text, signal) {
+  function served(tag) { return own.indexOf(tag.slice(0, 2).toLowerCase()) >= 0; }   // the server has a voice for it
+  function load(text, signal, tag) {
     var form = new FormData(), csrf = document.querySelector('#csrf, [name=csrf]');
-    form.append('csrf', csrf ? csrf.value : ''); form.append('text', text);
+    form.append('csrf', csrf ? csrf.value : ''); form.append('text', text); form.append('lang', tag.slice(0, 2).toLowerCase());
     return fetch('/api/talk/voice', { method: 'POST', body: form, signal: signal }).then(function (r) {
       if (!r.ok || !/audio/.test(r.headers.get('content-type') || '')) throw new Error('no voice');
       return r.arrayBuffer();
@@ -49,9 +50,9 @@
     stop();
     tag = tag && !/^en/.test(tag) ? tag : lang;
     var mine = turn, list = [], sounds = [], i = 0, ended = false, busy = false, patience = null;
-    var device = !own || !/^en/i.test(tag) || !ctx || ctx.state !== 'running';
+    var device = !served(tag) || !ctx || ctx.state !== 'running';
     if (!device) loads = new AbortController();
-    function fetchPiece(n) { if (n < list.length && !sounds[n]) { sounds[n] = load(list[n], loads.signal); sounds[n].catch(function () {}); } }
+    function fetchPiece(n) { if (n < list.length && !sounds[n]) { sounds[n] = load(list[n], loads.signal, tag); sounds[n].catch(function () {}); } }
     function go() {
       if (mine !== turn || busy) return;
       if (i >= list.length) { if (ended) { ended = false; if (done) done(); } return; }
@@ -71,7 +72,7 @@
     function byServer() {
       var n = i, gaveUp = false; fetchPiece(n);
       var other = function () { gaveUp = true; clearTimeout(patience); if (mine === turn) { device = true; byDevice(); } };
-      patience = setTimeout(function () { own = false; if (mine === turn) loads.abort(); other(); }, 12000);
+      patience = setTimeout(function () { own = []; if (mine === turn) loads.abort(); other(); }, 12000);
       sounds[n].then(function (sound) {
         clearTimeout(patience);
         if (gaveUp || mine !== turn) return;
@@ -100,11 +101,11 @@
   }
 
   function unlock() {
-    if (own && Ctx && synth) synth.speak(new SpeechSynthesisUtterance(''));  // for languages the server's voice can't speak
-    if (own && Ctx) { if (!ctx) { ctx = new Ctx(); gain = ctx.createGain(); gain.connect(ctx.destination); } return ctx.state === 'running' ? Promise.resolve() : ctx.resume().catch(function () {}); }
+    if (own.length && Ctx && synth) synth.speak(new SpeechSynthesisUtterance(''));  // for languages the server's voice can't speak
+    if (own.length && Ctx) { if (!ctx) { ctx = new Ctx(); gain = ctx.createGain(); gain.connect(ctx.destination); } return ctx.state === 'running' ? Promise.resolve() : ctx.resume().catch(function () {}); }
     if (synth) synth.speak(new SpeechSynthesisUtterance(''));
     return Promise.resolve();
   }
   var Voice = window.Voice = { speak: speak, open: open, duck: duck, stop: stop,
-    own: function () { return own && !!ctx && ctx.state === 'running'; }, unlock: unlock, can: !!synth || (own && !!Ctx), pieces: pieces, has: function (tag) { return !!best(tag); } };
+    own: function () { return served('en') && !!ctx && ctx.state === 'running'; }, unlock: unlock, can: !!synth || (!!own.length && !!Ctx), pieces: pieces, has: function (tag) { return served(tag) || !!best(tag); } };
 })();
