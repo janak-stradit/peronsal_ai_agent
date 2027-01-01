@@ -3,7 +3,7 @@
    - The last Today page is kept on this device so it opens offline. It is personal, so it is
      deleted on sign-out and whenever the session has ended.
    - Nothing else that is personal is stored: other pages show offline.html instead. */
-const SHELL = 'pai-shell-v15', PRIVATE = 'pai-private-v1', TODAY = '/dashboard';
+const SHELL = 'pai-shell-v16', PRIVATE = 'pai-private-v1', TODAY = '/dashboard';
 const FILES = ['/static/offline.html', '/static/style.css', '/static/today.css', '/static/app.js', '/static/giant.js', '/static/voice.js',
   '/static/fonts/bricolage-grotesque.woff2', '/static/fonts/figtree.woff2', '/static/icons/icon-192.png',
   ...['rest', 'wave', 'wave2', 'work', 'shy'].map((m) => `/static/giant/${m}.webp`)];

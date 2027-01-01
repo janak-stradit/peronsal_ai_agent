@@ -83,6 +83,7 @@ class Settings:
     youtube_api_key: str = ""                    # playing songs and videos in Talk, see sections/live_data.py
     alphavantage_api_key: str = ""               # share prices
     cricketdata_api_key: str = ""                # cricket scores
+    tmdb_token: str = ""                         # films and where to watch them
     work_space_name: str = "Work"                # what a new person's work space is called
     voice_name: str = "en_US-kristin-medium"     # the assistant's voice, see web/voice.py
     voice_warm_up: bool = False                  # load it when the server starts
@@ -159,6 +160,7 @@ def load_settings() -> Settings:
         youtube_api_key=e("YOUTUBE_API_KEY", ""),
         alphavantage_api_key=e("ALPHAVANTAGE_API_KEY", ""),
         cricketdata_api_key=e("CRICKETDATA_API_KEY", ""),
+        tmdb_token=e("TMDB_TOKEN", ""),
         work_space_name=e("WORK_SPACE_NAME", "Work"),
         voice_name=e("VOICE_NAME") or "en_US-kristin-medium",
         voice_warm_up=_bool(e("VOICE_WARM_UP"), True),

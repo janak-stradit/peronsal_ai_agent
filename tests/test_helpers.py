@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import unittest
 
-from personal_ai.sections.live_data import AlphaVantage, CricketData, YouTube, matches_of
+from personal_ai.sections.live_data import AlphaVantage, CricketData, Movies, YouTube, matches_of
 from personal_ai.sections.providers import ProviderError, provider_chain
 from personal_ai.web import helpers, screens, talk
 from tests.test_listen import Streaming
@@ -66,9 +66,26 @@ class TheServices(unittest.TestCase):
         self.assertEqual(http.asked[1]["offset"], 1)
         self.assertEqual(len(CricketData("k", Http(page("A"), ProviderError("slow"))).fetch({})["matches"]), 1)
 
+    def test_a_film_and_where_to_watch_it(self):
+        found = {"results": [{"media_type": "person", "id": 1, "name": "Somebody"}, {"media_type": "movie", "id": 7, "title": "Dangal", "release_date": "2016-12-21", "vote_average": 7.91, "vote_count": 900, "overview": "Wrestling."},
+                             {"media_type": "tv", "id": 8, "name": "Dangal TV", "first_air_date": "", "vote_average": 9, "vote_count": 2}]}
+        http = Http(found, {"results": {"US": {"flatrate": [{"provider_name": "Wrong country"}]}, "IN": {"flatrate": [{"provider_name": "Stream One"}], "rent": [{"provider_name": "Shop"}], "buy": [{"provider_name": "Shop"}]}}})
+        got = Movies("k", http).fetch({"name": "dangal", "region": "IN"})["movies"]
+        self.assertEqual([(m["title"], m["year"], m["rating"]) for m in got], [("Dangal", "2016", 7.9), ("Dangal TV", "", None)])
+        self.assertEqual((got[0]["where"], got[0]["buy"], len(http.asked)), (["Stream One"], ["Shop"], 2))
+
+    def test_where_to_watch_not_known_is_not_nowhere(self):
+        found = {"results": [{"media_type": "movie", "id": 7, "title": "Dangal"}]}
+        self.assertIsNone(Movies("k", Http(found, ProviderError("slow"))).fetch({"name": "dangal", "region": "IN"})["movies"][0]["where"])
+
+    def test_the_film_key_stays_out_of_messages(self):
+        with self.assertRaises(ProviderError) as e:
+            Movies("SECRET", Http(ProviderError("HTTP 401: api_key=SECRET"))).fetch({"name": "x", "region": "IN"})
+        self.assertNotIn("SECRET", str(e.exception))
+
     def test_left_out_without_a_key(self):
         from personal_ai.config import Settings
-        for kind in ("video", "shares", "cricket"):
+        for kind in ("video", "shares", "cricket", "movies"):
             self.assertEqual(provider_chain(kind, Settings()), [])
 
 
@@ -98,7 +115,7 @@ class InTheTalk(TalkBase):
     def setUp(self):
         super().setUp()
         self.extra, before = {}, self.deps.providers
-        self.deps.providers = lambda kind: self.extra.get(kind, []) if kind in ("video", "shares", "cricket") else before(kind)
+        self.deps.providers = lambda kind: self.extra.get(kind, []) if kind in ("video", "shares", "cricket", "movies") else before(kind)
 
     def ask(self, *replies):
         self.model = Streaming(*replies)
@@ -139,6 +156,29 @@ class InTheTalk(TalkBase):
         self.assertIn({"helper": {"name": "News reader"}}, lines)
         self.extra["cricket"] = [FakeProvider("cr_t", "cricket", {"matches": [{"title": "India vs Nepal", "status": "Live", "innings": [], "live": True}]})]
         self.assertEqual(self.ask([use("cricket", team="india")], "On now.")[-1]["end"]["screen"]["items"][0]["title"], "India vs Nepal")
+
+    def test_films_are_offered_only_with_a_key(self):
+        names = lambda: {t["name"] for t in talk.tools([], [k for k in ("shares", "cricket", "movies") if self.deps.providers(k)])}
+        self.assertNotIn("movies", names())
+        self.assertIn("trains", names())
+        self.extra["movies"] = [FakeProvider("tm_t", "movies", {"movies": [{"id": 1, "kind": "movie", "title": "Dangal", "year": "2016", "rating": 7.9, "about": "Wrestling.", "where": ["Stream One"], "buy": []}]})]
+        self.assertIn("movies", names())
+        screen = self.ask([use("movies", name="Dangal")], "It's on Stream One.")[-1]["end"]["screen"]
+        self.assertEqual((screen["kind"], screen["items"][0]["where"]), ("movies", ["Stream One"]))
+
+    def test_trains_between_two_places(self):
+        screen = self.ask([use("trains", start="Mumbai", end="Delhi", train="", day="", after="")], "Take the Rajdhani.")[-1]["end"]["screen"]
+        self.assertEqual(screen["kind"], "trains")
+        self.assertIn("12951", [t["number"] for t in screen["items"]])
+
+    def test_one_train_and_its_stops(self):
+        screen = self.ask([use("trains", start="", end="", train="12951", day="", after="")], "It leaves at five.")[-1]["end"]["screen"]
+        self.assertEqual((screen["kind"], screen["stops"][0]["leaves"], screen["stops"][-1]["name"]), ("train", "17:00", "New Delhi"))
+
+    def test_an_unknown_place_shows_nothing(self):
+        for args in (dict(start="Zzyzx", end="Delhi"), dict(start="Delhi", end=""), dict(start="Delhi", end="Pune", day="soon")):
+            end = self.ask([use("trains", **{"start": "", "end": "", "train": "", "day": "", "after": "", **args})], "Which station?")[-1]["end"]
+            self.assertNotEqual((end.get("screen") or {}).get("kind"), "trains")
 
     def test_my_day_has_what_came_in(self):
         self.create()

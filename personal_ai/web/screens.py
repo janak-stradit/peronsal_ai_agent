@@ -173,6 +173,20 @@ def scores(matches: list[dict], team: str, by: str) -> dict | None:
     return {"kind": "scores", "title": _short(team, 60) or "Cricket", "items": matches[:MOST_MATCHES], "by": by} if matches else None
 
 
+def trains(start: str, end: str, found: list[dict], day: str) -> dict:
+    return {"kind": "trains", "title": f"{_short(start, 40)} to {_short(end, 40)}", "day": day, "count": len(found),
+            "items": [{k: t[k] for k in ("number", "name", "from", "leaves", "to", "arrives", "takes", "days", "sure")} for t in found[:12]]}
+
+
+def train(found: dict) -> dict:
+    return {"kind": "train", "title": f"{found['number']} {found['name']}"[:120], "days": found["days"], "stops": found["stops"]}
+
+
+def movies(wanted: str, found: list[dict], region: str) -> dict | None:
+    return {"kind": "movies", "title": _short(wanted, 80) or "In cinemas now", "region": region, "items": [
+        {k: m.get(k) for k in ("title", "year", "kind", "rating", "about", "where", "buy")} for m in found[:4]]} if found else None
+
+
 def of_result(section: dict, data) -> dict | None:
     """The card for what a routine found."""
     if section["use_case"] == "weather" and isinstance(data, dict):

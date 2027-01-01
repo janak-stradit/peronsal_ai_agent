@@ -538,10 +538,10 @@ def provider_chain(kind: str, settings) -> list:
     elif kind == "web":
         from .search import GoogleSearch, Wikipedia
         chain = [GoogleSearch(settings.serpapi_api_key), Wikipedia()]
-    elif kind in ("video", "shares", "cricket"):
-        from .live_data import AlphaVantage, CricketData, YouTube
+    elif kind in ("video", "shares", "cricket", "movies"):
+        from .live_data import AlphaVantage, CricketData, Movies, YouTube
         chain = {"video": [YouTube(settings.youtube_api_key)], "shares": [AlphaVantage(settings.alphavantage_api_key)],
-                 "cricket": [CricketData(settings.cricketdata_api_key)]}[kind]
+                 "cricket": [CricketData(settings.cricketdata_api_key)], "movies": [Movies(settings.tmdb_token)]}[kind]
     else:
         chain = []
     return [p for p in chain if p.available()]

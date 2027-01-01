@@ -1,0 +1,3 @@
+trains-2026.json.gz is data/tag2026.json.gz from https://github.com/shubhamyadav8901/railways-mcp (commit fce12eb6a2ab13899ad41d1fbb244ded86da66e2),
+unchanged. Copyright 2026 The railways-mcp contributors, Apache License 2.0: see LICENSE-trains.txt. It is derived from the Railway Board's publication
+"Trains at a Glance 2026" (indianrailways.gov.in). Not affiliated with Indian Railways. Trains change: confirm with the official services before travelling.

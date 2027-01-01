@@ -22,7 +22,7 @@ HELPERS = {
                 "chatting, being bored, sad or happy, and word games. Listen first. No advice unless they ask, and be curious about them. If they may be in danger, "
                 "tell them plainly to call someone they trust or the emergency number."),
 }
-OF_TOOL = {"web_search": "finder", "news": "news", "shares": "news", "cricket": "news"}
+OF_TOOL = {"web_search": "finder", "news": "news", "shares": "news", "cricket": "news", "trains": "finder", "movies": "finder"}
 
 ABOUT = ("You have different ways of helping. When one fits, go about it that way, and put its note at the very start of your reply. Small talk in passing, "
          "routines and proposals need none. Never announce it or speak of helpers unless they ask.\n" +

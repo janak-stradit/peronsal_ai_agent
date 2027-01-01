@@ -1,4 +1,4 @@
-"""Looked up while somebody is talking: a video to play, a share price, cricket scores.
+"""Looked up while somebody is talking: a video to play, a share price, cricket scores, films.
 
 Each needs its own free key; without one it is left out of the chain. Results are remembered for a while, and the daily limits
 stay just under what the free plans allow. The words looked for go to those services, and nothing else about the person.
@@ -140,3 +140,47 @@ def matches_of(matches: list[dict], team: str) -> list[dict]:
     """Those of one team, or all; the ones being played come first."""
     words = team.lower().split()
     return sorted((m for m in matches if all(w in " / ".join(m.get("teams") or [m["title"]]).lower().replace("/", " ").split() for w in words)), key=lambda m: not m["live"])
+
+
+class Movies:
+    """Films and series from The Movie Database (TMDB), with where to watch them from JustWatch. Free for personal use."""
+    name, label, kind, daily_limit, ttl_minutes = "tmdb", "TMDB", "movies", 1000, 720
+    MOST = 3
+
+    def __init__(self, token: str, http: Http = http_get_json):
+        self.token, self._http = token, http
+
+    def available(self) -> bool:
+        return bool(self.token)
+
+    def _get(self, path: str, **params) -> dict:
+        long = len(self.token) > 40             # the "read access token"; the short one is the "API key"
+        try:
+            return self._http("https://api.themoviedb.org/3" + path, {**params, **({} if long else {"api_key": self.token})},
+                              headers={"Authorization": f"Bearer {self.token}"} if long else {}, timeout=WAIT)
+        except ProviderError as e:
+            raise ProviderError(str(e).replace(self.token, "…")) from None
+
+    def fetch(self, request: dict) -> dict:
+        name, region = request.get("name") or "", request["region"]
+        found = self._get("/search/multi", query=name) if name else self._get("/movie/now_playing", region=region)
+        out = []
+        for r in found.get("results") or []:
+            kind = r.get("media_type") or "movie"
+            title = clean_text(r.get("title") or r.get("name"), 100)
+            if kind not in ("movie", "tv") or not title or not isinstance(r.get("id"), int):
+                continue
+            out.append({"id": r["id"], "kind": kind, "title": title, "year": str(r.get("release_date") or r.get("first_air_date") or "")[:4],
+                        "rating": round(r["vote_average"], 1) if r.get("vote_average") and (r.get("vote_count") or 0) >= 20 else None,
+                        "about": clean_text(r.get("overview"), 300), "where": []})
+            if len(out) == (self.MOST if name else 6):
+                break
+        if name and out:                        # only the best match, so that a question takes two requests
+            try:
+                shops = (self._get(f"/{out[0]['kind']}/{out[0]['id']}/watch/providers").get("results") or {}).get(region) or {}
+                out[0]["where"] = [clean_text(p.get("provider_name"), 40) for p in shops.get("flatrate") or []][:5]
+                out[0]["buy"] = [clean_text(p.get("provider_name"), 40) for p in (shops.get("rent") or []) + (shops.get("buy") or [])][:8]
+                out[0]["buy"] = list(dict.fromkeys(out[0]["buy"]))[:4]
+            except ProviderError:
+                out[0]["where"] = None          # not known, which isn't the same as nowhere
+        return {"movies": out}

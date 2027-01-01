@@ -92,6 +92,32 @@
       if (s.change !== null && s.percent !== null) box.append(el('p', (flat ? '' : up ? '▲ ' : '▼ ') + n(s.change, 2) + ' (' + n(s.percent, 2) + '%)', flat ? '' : up ? 'sh-up' : 'sh-down'));
       box.append(el('p', 'Last trading day' + (isNaN(day_) ? '' : ', ' + day_.toLocaleDateString(lang, { day: 'numeric', month: 'short' })) + '. From ' + s.by, 'by'));
     },
+    trains: function (s) {
+      var list = el('ul', null, 'nw tr');
+      s.items.forEach(function (t) {
+        var li = el('li'), b = button('', 'nw-ask', function () { on.ask('Which stops does train ' + t.number + ' have?', t.number + ' ' + t.name); }), times = el('span', null, 'tr-time');
+        times.append(el('b', t.leaves), el('i', Math.floor(t.takes / 60) + ' h ' + t.takes % 60 + ' min'), el('b', t.arrives));
+        b.append(times, el('span', t.from + ' → ' + t.to), el('small', t.number + ' ' + t.name), el('small', t.days ? t.days.charAt(0).toUpperCase() + t.days.slice(1) : 'Check which days it runs', t.days ? '' : 'tr-ask'));
+        b.setAttribute('aria-label', t.number + ' ' + t.name + ', leaves ' + t.from + ' at ' + t.leaves + ', reaches ' + t.to + ' at ' + t.arrives + '. Show its stops'); li.append(b); list.append(li);
+      });
+      box.append(el('h2', s.title), list);
+      if (s.count > s.items.length) box.append(el('p', 'The first ' + s.items.length + ' of ' + s.count + '. Tell me a time to see others.', 'st-at'));
+      railway();
+    },
+    train: function (s) {
+      var list = el('ol', null, 'tr-stops');
+      s.stops.forEach(function (x, i) { var li = el('li'); li.append(el('b', x.arrives || x.leaves), el('span', x.name)); if (x.day > 1 && (!i || s.stops[i - 1].day !== x.day)) li.append(el('small', 'Day ' + x.day)); list.append(li); });
+      box.append(el('h2', s.title), el('p', s.days ? 'Starts ' + (s.days === 'every day' ? s.days : 'on ' + s.days) : 'Check which days it runs', 'st-at'), list); railway();
+    },
+    movies: function (s) {
+      var list = el('ul', null, 'nw');
+      s.items.forEach(function (m, i) {
+        var li = el('li'); li.append(el('b', m.title + (m.year ? ' (' + m.year + ')' : '')), el('small', (m.kind === 'tv' ? 'Series' : 'Film') + (m.rating ? ' · ' + m.rating + ' / 10' : '')));
+        if (i === 0 && m.where && m.where.length) li.append(el('span', 'Stream: ' + m.where.join(', '), 'sc-in'));
+        if (i === 0 && m.buy && m.buy.length) li.append(el('span', 'Rent or buy: ' + m.buy.join(', '), 'sc-in')); list.append(li);
+      });
+      box.append(el('h2', s.title), list, el('p', 'Where to watch (' + s.region + ') is from JustWatch. This product uses the TMDB API but is not endorsed or certified by TMDB.', 'by'));
+    },
     scores: function (s) {
       var list = el('ul', null, 'nw');
       s.items.forEach(function (m) {
@@ -115,6 +141,10 @@
       row.append(a); box.append(row);
     }
   };
+  function railway() {
+    var by = el('p', 'Planned times, printed timetable 2026. Before you go, check ', 'by'), a = el('a', 'the live status'); a.href = 'https://enquiry.indianrail.gov.in/mntes/'; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    by.append(a, '.'); box.append(by);
+  }
   function money(x, code) {
     try { return new Intl.NumberFormat(lang, { style: 'currency', currency: code, currencyDisplay: 'narrowSymbol' }).format(x); } catch (e) { return (x + ' ' + code).trim(); }
   }
@@ -232,6 +262,9 @@
     if (now.kind === 'practice') return 'Phrases to practise, ' + now.title + ': ' + now.phrases.map(function (p) { return p.join(' = '); }).join('; ');
     if (now.kind === 'player') return now.items.length ? 'A video, paused while they talk: ' + now.items[at].title : 'A button that opens YouTube for ' + now.title + '.';
     if (now.kind === 'shares') return 'The share price of ' + now.title + ': ' + now.price + ' ' + now.currency + ' on ' + now.day + '.';
+    if (now.kind === 'trains') return 'Direct trains, ' + now.title + (now.day ? ' on ' + now.day : '') + ': ' + now.items.slice(0, 8).map(function (t) { return t.number + ' ' + t.leaves + '-' + t.arrives; }).join(', ');
+    if (now.kind === 'train') return 'The stops of train ' + now.title + '.';
+    if (now.kind === 'movies') return 'Films, ' + now.title + ': ' + now.items.map(function (m) { return m.title + ' ' + m.year; }).join('; ');
     if (now.kind === 'scores') return 'Cricket: ' + now.items.map(function (m) { return m.title + ': ' + m.status; }).join('; ');
     return 'The story ' + now.title + '.';
   }
