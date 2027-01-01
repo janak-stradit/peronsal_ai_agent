@@ -1,8 +1,9 @@
-/* What is shown next to an answer (screens.py): weather, news to tap, a comparison, steps, a story's title, and the giant's look.
-   Steps are gone through here, by tapping or by saying "next", so that it doesn't take a trip to the AI each time.
-   Screens.start({ask, step}) is told what to do when somebody taps; Screens.about() is what the AI is told is on the screen. */
+/* What is shown next to an answer (screens.py): weather, news to tap, prices, scores, a player, a comparison, steps, a quiz, a game, phrases, a story's title, and the giant's look.
+   Steps, a quiz and the player are gone through here, by tapping or by saying "next", so that it doesn't take a trip to the AI each time.
+   Screens.start({ask, step, phrase, play}) is told what to do when somebody taps; Screens.about() is what the AI is told is on the screen. */
 (function () {
   var box = document.getElementById('screen'), body = document.body, now = null, at = 0, on = {}, lang = 'en';
+  var fresh = true, unread = false, good = 0, verdict = '', wants = false, ready = false;   // unread: to be read out after the answer. wants: it should be playing as soon as it can
   function el(tag, text, cls) { var e = document.createElement(tag); if (text !== undefined && text !== null) e.textContent = text; if (cls) e.className = cls; return e; }
   function icon(path) {
     var s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS(s.namespaceURI, 'path');
@@ -55,32 +56,168 @@
       back.disabled = !at; row.append(back, next);
       box.append(el('h2', s.title || 'Step by step'), el('p', 'Step ' + (at + 1) + ' of ' + s.steps.length, 'st-at'), el('p', s.steps[at], 'st-now'), row);
     },
-    story: function (s) { box.append(el('h2', s.title)); }
+    story: function (s) { box.append(el('h2', s.title)); },
+    quiz: function (s) {
+      var q = s.asks[at], list = el('div', null, 'qz');
+      box.append(el('h2', s.title));
+      if (verdict) { var v = el('p', verdict, 'qz-said'); v.setAttribute('role', 'status'); box.append(v); }
+      if (!q) { box.append(el('p', good + ' / ' + s.asks.length, 'qz-end')); return; }
+      q.options.forEach(function (o, i) { var b = button('', 'qz-pick', function () { on.step(pick(i)); }); b.append(el('b', 'ABCDE'[i]), el('span', o)); list.append(b); });
+      box.append(el('p', (at + 1) + ' / ' + s.asks.length, 'st-at'), el('p', q.ask, 'st-now'), list);
+    },
+    practice: function (s) {
+      var list = el('ul', null, 'nw');
+      s.phrases.forEach(function (p) {
+        var li = el('li'), b = button('', 'nw-ask ph', function () { on.phrase(p[0], s.lang); }), words = el('b', p[0]); words.lang = s.lang;
+        b.append(words, icon('M5 9v6h4l5 4V5L9 9zM17 9a4 4 0 0 1 0 6')); b.setAttribute('aria-label', 'Hear: ' + p[0]); li.append(b, el('small', p[1])); list.append(li);
+      });
+      box.append(el('h2', s.title), list);
+    },
+    game: function (s) {
+      var grid = el('div', null, 'xo'), won = Game.line(board), end = Game.over(board), row = el('div', null, 'st-do'), names = { easy: 'Easy', normal: 'Normal', hard: 'Hard' };
+      board.forEach(function (x, i) {
+        var b = button(x || String(i + 1), x ? 'xo-' + x : '', function () { on.step(put(i)); });
+        b.disabled = !!x || !!end; if (won && won.indexOf(i) >= 0) b.classList.add('xo-won');
+        b.setAttribute('aria-label', 'Square ' + (i + 1) + (x ? ': ' + x : ', free')); grid.append(b);
+      });
+      Object.keys(names).forEach(function (l) { var b = button(names[l], l === s.level ? 'btn-main' : 'btn-line', function () { s.level = l; on.step(deal()); }); b.setAttribute('aria-pressed', String(l === s.level)); row.append(b); });
+      box.append(el('h2', s.title), el('p', verdict || mine(MOVE), 'st-at'), grid);
+      if (end) box.append(button('Play again', 'btn-main xo-again', function () { on.step(deal()); }));
+      box.append(row);
+    },
+    shares: function (s) {
+      var n = function (x, most) { try { return new Intl.NumberFormat(lang, { maximumFractionDigits: most }).format(x); } catch (e) { return String(x); } };
+      var day_ = new Date(s.day + 'T12:00:00'), up = s.change > 0, flat = !s.change;
+      box.append(el('h2', s.title), el('p', s.symbol, 'st-at'), el('p', money(s.price, s.currency), 'sh-now'));
+      if (s.change !== null && s.percent !== null) box.append(el('p', (flat ? '' : up ? '▲ ' : '▼ ') + n(s.change, 2) + ' (' + n(s.percent, 2) + '%)', flat ? '' : up ? 'sh-up' : 'sh-down'));
+      box.append(el('p', 'Last trading day' + (isNaN(day_) ? '' : ', ' + day_.toLocaleDateString(lang, { day: 'numeric', month: 'short' })) + '. From ' + s.by, 'by'));
+    },
+    scores: function (s) {
+      var list = el('ul', null, 'nw');
+      s.items.forEach(function (m) {
+        var li = el('li'); li.append(el('b', m.title)); m.innings.forEach(function (i) { li.append(el('span', i, 'sc-in')); });
+        li.append(el('small', (m.live ? 'Live. ' : '') + m.status)); list.append(li);
+      });
+      box.append(el('h2', s.title), list, el('p', 'From ' + s.by, 'by'));
+    },
+    player: function (s) {
+      var v = s.items[at], row = el('div', null, 'st-do'), a = el('a', 'Open YouTube', 'btn-line'); a.href = s.more; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      box.append(el('h2', v ? v.title : s.title));
+      if (v) {
+        box.append(el('p', v.by, 'st-at')); ready = false;
+        box.append(Player.make(v.id, v.title, function (what) {
+          if (what === 'ready') { ready = true; if (wants) Player.play(); return; }
+          if (what === 'refused') { var w = wants; if (at < s.items.length - 1) { at++; draw(); wants = w; } else on.play('ended'); return; }   // its owner doesn't allow it here: the next one
+          on.play(what);
+        }));
+        if (s.items.length > 1) { var next = button('Next', 'btn-main', function () { go(1); on.play('wanted'); }); next.disabled = at === s.items.length - 1; row.append(next); }
+      }
+      row.append(a); box.append(row);
+    }
   };
+  function money(x, code) {
+    try { return new Intl.NumberFormat(lang, { style: 'currency', currency: code, currencyDisplay: 'narrowSymbol' }).format(x); } catch (e) { return (x + ' ' + code).trim(); }
+  }
+  function go(by) { at = Math.max(0, Math.min(now.items.length - 1, at + by)); draw(); wants = true; }
+  function play() { wants = true; if (ready) Player.play(); }
+  function pause() { wants = false; Player.pause(); }
+
+  // ---- X and O
+  var board = [], starts = 'X', wins = [0, 0];
+  var MOVE = { en: "You're X. Your move!", hi: 'आप X हैं। आपकी बारी!', gu: 'તમે X છો. તમારો વારો!', mr: 'तुम्ही X आहात. तुमची पाळी!', bn: 'আপনি X। আপনার পালা!', ta: 'நீங்கள் X. உங்கள் முறை!', te: 'మీరు X. మీ వంతు!', es: 'Eres la X. ¡Te toca!', fr: 'Tu es X. À toi !', de: 'Du bist X. Du bist dran!' };
+  var MINE = { en: 'I take {n}. Your turn.', hi: 'मैं {n} लेता हूँ। आपकी बारी।', gu: 'હું {n} લઉં છું. તમારો વારો.', mr: 'मी {n} घेतो. तुमची पाळी.', bn: 'আমি {n} নিলাম। আপনার পালা।', ta: 'நான் {n} எடுக்கிறேன். உங்கள் முறை.', te: 'నేను {n} తీసుకుంటాను. మీ వంతు.', es: 'Yo cojo el {n}. Te toca.', fr: 'Je prends le {n}. À toi.', de: 'Ich nehme die {n}. Du bist dran.' };
+  var END = {
+    X: { en: 'You win! Well played.', hi: 'आप जीत गए! बहुत बढ़िया।', gu: 'તમે જીતી ગયા! સરસ રમ્યા.', mr: 'तुम्ही जिंकलात! छान खेळलात.', bn: 'আপনি জিতেছেন! দারুণ।', ta: 'நீங்கள் வென்றீர்கள்! அருமை.', te: 'మీరు గెలిచారు! బాగా ఆడారు.', es: '¡Has ganado! Bien jugado.', fr: 'Tu as gagné ! Bien joué.', de: 'Du hast gewonnen! Gut gespielt.' },
+    O: { en: 'I win this one! Say again for another round.', hi: 'इस बार मैं जीत गया! फिर से खेलें?', gu: 'આ વખતે હું જીત્યો! ફરીથી રમીએ?', mr: 'या वेळी मी जिंकलो! पुन्हा खेळूया?', bn: 'এবার আমি জিতলাম! আবার খেলবেন?', ta: 'இந்த முறை நான் வென்றேன்! மீண்டும் ஆடலாமா?', te: 'ఈసారి నేను గెలిచాను! మళ్ళీ ఆడదామా?', es: '¡Esta la gano yo! ¿Otra vez?', fr: 'Cette fois, je gagne ! Encore ?', de: 'Diesmal gewinne ich! Noch mal?' },
+    '=': { en: "It's a draw! Say again for another round.", hi: 'बराबरी! फिर से खेलें?', gu: 'સરખા રહ્યા! ફરીથી રમીએ?', mr: 'बरोबरी! पुन्हा खेळूया?', bn: 'সমান সমান! আবার খেলবেন?', ta: 'சமன்! மீண்டும் ஆடலாமா?', te: 'సమం! మళ్ళీ ఆడదామా?', es: '¡Empate! ¿Otra vez?', fr: 'Égalité ! Encore ?', de: 'Unentschieden! Noch mal?' } };
+  var TAKEN = { en: 'That one is taken. Pick another.', hi: 'वह भर चुका है। कोई और चुनिए।', gu: 'એ ભરાઈ ગયું છે. બીજું પસંદ કરો.', mr: 'ते भरलं आहे. दुसरं निवडा.', bn: 'ওটা ভরা। অন্য একটা নিন।', ta: 'அது நிரம்பிவிட்டது. வேறு ஒன்று.', te: 'అది నిండిపోయింది. ఇంకోటి ఎంచుకోండి.', es: 'Esa está ocupada. Elige otra.', fr: 'Cette case est prise. Choisis-en une autre.', de: 'Das Feld ist belegt. Nimm ein anderes.' };
+  function reply() {   // the assistant's move, and what to say about it
+    var i = Game.choose(board, now.level); board[i] = 'O';
+    return Game.over(board) ? finish() : mine(MINE).replace('{n}', i + 1);
+  }
+  function finish() { var e = Game.over(board); if (e === 'X') wins[0]++; if (e === 'O') wins[1]++; return mine(END[e]); }
+  function put(i) {
+    unread = false;
+    if (board[i]) return mine(TAKEN);
+    board[i] = 'X'; verdict = Game.over(board) ? finish() : reply(); draw(); return verdict;
+  }
+  function deal() {   // another round; the other one starts
+    unread = false; board = Array(9).fill(''); starts = starts === 'X' ? 'O' : 'X';
+    verdict = starts === 'O' ? reply() : mine(MOVE); draw(); return verdict;
+  }
+
+  // ---- the quiz. Its own words, so that it goes on at once and without the AI
+  var RIGHT = { en: "That's right!", hi: 'बिल्कुल सही!', gu: 'બિલકુલ સાચું!', mr: 'अगदी बरोबर!', bn: 'একদম ঠিক!', ta: 'சரியான பதில்!', te: 'సరైన సమాధానం!', es: '¡Correcto!', fr: 'Bonne réponse !', de: 'Richtig!' };
+  var WRONG = { en: 'Not quite. It was: ', hi: 'नहीं, सही जवाब है: ', gu: 'ના, સાચો જવાબ છે: ', mr: 'नाही, बरोबर उत्तर आहे: ', bn: 'না, সঠিক উত্তর: ', ta: 'இல்லை, சரியான பதில்: ', te: 'కాదు, సరైన సమాధానం: ', es: 'No, era: ', fr: 'Non, c’était : ', de: 'Nicht ganz. Richtig ist: ' };
+  var SCORE = { en: 'You got {n} out of {m}.', hi: 'आपके {m} में से {n} सही हुए।', gu: 'તમારા {m} માંથી {n} સાચા પડ્યા.', mr: 'तुमची {m} पैकी {n} उत्तरं बरोबर आली.', bn: '{m}টির মধ্যে {n}টি ঠিক হয়েছে।', ta: '{m} கேள்விகளில் {n} சரி.', te: '{m} లో {n} సరైనవి.', es: 'Has acertado {n} de {m}.', fr: 'Tu as {n} bonnes réponses sur {m}.', de: '{n} von {m} richtig.' };
+  function mine(words) { return words[lang.slice(0, 2)] || words.en; }
+  function question() { var q = now.asks[at]; return q ? q.ask + ' ' + q.options.join(', ') + '?' : mine(SCORE).replace('{n}', good).replace('{m}', now.asks.length); }
+  function mark(right) {   // what comes after an answer, to be read out
+    var q = now && now.kind === 'quiz' && now.asks[at]; if (!q) return '';
+    if (right) good++;
+    verdict = right ? mine(RIGHT) : mine(WRONG) + q.options[q.right] + '.';
+    at++; unread = false; draw(); return question();
+  }
+  function pick(i) { var next = mark(i === now.asks[at].right); return verdict + ' ' + next; }
+  function bare(text) { return text.toLowerCase().replace(/[.,!?।…:;"“”]/g, ' ').replace(/\s+/g, ' ').trim(); }
+  var NTH = ['a|first|the first one|number one|पहला|पहला वाला|પહેલું|पहिला', 'b|second|the second one|number two|दूसरा|दूसरा वाला|બીજું|दुसरा', 'c|third|the third one|number three|तीसरा|तीसरा वाला|ત્રીજું|तिसरा', 'd|fourth|the fourth one|number four|चौथा|ચોથું'];
+  function chosen(text) {   // which option these words are, or -1: then it is something for the AI
+    var q = now.asks[at], said = bare(text).replace(/^(?:option|answer|i think|i think it's|it's|it is|is it) /, '');
+    var n = NTH.findIndex(function (x) { return x.split('|').indexOf(said) >= 0; });
+    var same = q.options.map(bare).indexOf(said); if (same >= 0) return same;
+    if (n >= 0 && n < q.options.length) return n;
+    var inside = q.options.map(function (o, i) { return (' ' + said + ' ').indexOf(' ' + bare(o) + ' ') >= 0 ? i : -1; }).filter(function (i) { return i >= 0; });
+    return inside.length === 1 && said.split(' ').length < bare(q.options[inside[0]]).split(' ').length + 5 && !/(^|\s)(not|isn't|नहीं|નથી|नाही)(\s|$)/.test(said) ? inside[0] : -1;
+  }
   function draw() {
     box.replaceChildren(); box.className = 'screen ' + now.kind;
     DRAW[now.kind](now);
     var x = button('', 'sc-close', hide); x.setAttribute('aria-label', 'Close'); x.append(icon('M6 6l12 12M18 6 6 18')); box.append(x);
     box.hidden = false; body.dataset.screen = now.kind; box.scrollTop = 0;
   }
-  function move(by) { at = Math.max(0, Math.min(now.steps.length - 1, at + by)); draw(); }
+  function move(by) { unread = false; at = Math.max(0, Math.min(now.steps.length - 1, at + by)); draw(); }
   function show(s, language) {
     if (!s || !DRAW[s.kind]) return;
     var same = now && now.kind === s.kind && now.title === s.title;   // it is still being written
-    if (!same) at = 0;
+    if (fresh && s.kind !== 'steps') same = false;   // asked for again, so it starts again. Only a recipe keeps their place
+    fresh = false;
+    if (!same && s.kind === 'game') { board = Array(9).fill(''); starts = 'X'; wins = [0, 0]; }
+    if (!same) { at = good = 0; verdict = ''; unread = true; wants = false; }
     now = s; lang = language || 'en'; draw();
   }
-  function hide() { now = null; at = 0; box.hidden = true; box.replaceChildren(); delete body.dataset.screen; }
+  function hide() { if (now && now.kind === 'player') { Player.drop(); wants = false; if (on.play) on.play('closed'); } now = null; at = 0; unread = false; box.hidden = true; box.replaceChildren(); delete body.dataset.screen; }
 
   // "Next", in the languages we talk in. The whole sentence must be that, or it is something for the AI.
   var GO = [
     [1, 'next|next step|next one|ok next|okay next|go to the next step|done next|आगे|अगला|अगला स्टेप|आगे बताओ|आगे बढ़ो|આગળ|આગલું|આગળ વધો|આગળ કહો|હવે પછી|पुढे|पुढचं|पुढची पायरी|পরের ধাপ|পরেরটা|এরপর|அடுத்து|அடுத்தது|తర్వాత|తర్వాతది|siguiente|el siguiente|suivant|étape suivante|la suite|weiter|nächster schritt'],
     [-1, 'back|go back|previous|previous step|the step before|पीछे|पिछला|पिछला स्टेप|પાછળ|પાછલું|मागे|मागची पायरी|আগেরটা|আগের ধাপ|முந்தையது|వెనక్కి|ముందుది|atrás|el anterior|précédent|étape précédente|zurück|schritt zurück'],
     [0, 'again|repeat|repeat that|say that again|say it again|once more|फिर से|दोबारा|फिर से बोलो|ફરીથી|ફરી કહો|पुन्हा|पुन्हा सांग|আবার|আবার বলুন|மீண்டும்|మళ్ళీ|మళ్లీ చెప్పు|otra vez|repite|encore|répète|noch mal|nochmal|wiederholen']
-  ].map(function (g) { return [g[0], new Set(g[1].split('|'))]; });
-  function hear(text) {   // the step to read out now, or null when this wasn't about the steps
-    if (!now || now.kind !== 'steps') return null;
-    var said = text.toLowerCase().replace(/[.,!?।…]/g, ' ').replace(/\bplease\b/, '').replace(/\s+/g, ' ').trim(), g = GO.find(function (x) { return x[1].has(said); });
+  ].map(words);
+  function words(g) { return [g[0], new Set(g[1].split('|'))]; }
+  var DO = [
+    ['pause', 'pause|pause it|pause the song|pause the video|wait|रुको|रोको|पॉज़|થોભો|રોકો|थांब|थांबा|থামো|থামুন|நிறுத்து|ఆపు|pausa|attends|pause machen|warte'],
+    ['stop', 'stop|stop it|stop the music|stop the song|stop playing|stop the video|close it|turn it off|बंद करो|गाना बंद करो|बंद कर दो|બંધ કરો|ગીત બંધ કરો|बंद करा|বন্ধ করো|বন্ধ করুন|மூடு|ఆపేయి|para|arrête|stopp|ausmachen'],
+    ['play', 'play|play it|continue|go on|keep playing|resume|carry on|चलाओ|फिर चलाओ|चालू करो|बजाओ|ચાલુ કરો|વગાડો|चालू करा|চালাও|চালান|தொடரு|కొనసాగించు|sigue|continúa|continue la musique|weiter spielen|spiel weiter']
+  ].map(words);
+  function hear(text) {   // what to read out now; {play: …} when it was for the player; null when it is something for the AI
+    unread = false;
+    if (!now) return null;
+    var said = bare(text).replace(/\bplease\b/, '').replace(/\s+/g, ' ').trim();
+    if (now.kind === 'quiz') { var i = now.asks[at] ? chosen(text) : -1; return i < 0 ? null : pick(i); }
+    if (now.kind === 'game') {
+      var end = Game.over(board), sq = Game.square(text), more = GO[2][1].has(said) || /^(play again|another round|new game|another one|फिर से खेलो|ફરીથી રમીએ)$/.test(said);
+      return more ? deal() : sq >= 0 && !end ? put(sq) : null;
+    }
+    if (now.kind === 'player' && now.items.length) {
+      var d = DO.find(function (x) { return x[1].has(said); }), n = GO.find(function (x) { return x[1].has(said); });
+      if (d && d[0] === 'stop') { hide(); return { play: 'closed' }; }
+      if (d && d[0] === 'pause') { pause(); return { play: 'paused' }; }
+      if (d) { play(); return { play: 'wanted' }; }
+      if (!n || (n[0] === 1 && at === now.items.length - 1)) return null;
+      go(n[0]); return { play: 'wanted' };
+    }
+    if (now.kind !== 'steps') return null;
+    var g = GO.find(function (x) { return x[1].has(said); });
     if (!g || (g[0] === 1 && at === now.steps.length - 1)) return null;   // after the last one the AI may finish it nicely
     move(g[0]); return now.steps[at];
   }
@@ -90,9 +227,20 @@
     if (now.kind === 'news') return 'News about ' + now.title + ': ' + now.items.map(function (n, i) { return (i + 1) + '. ' + n.title; }).join(' ');
     if (now.kind === 'compare') return 'A comparison, ' + now.title + ': ' + now.names.join(', ') + '. ' + now.rows.map(function (r) { return r.join(' | '); }).join('; ');
     if (now.kind === 'steps') return 'Steps, ' + now.title + '. They are at step ' + (at + 1) + ' of ' + now.steps.length + ': ' + now.steps[at];
+    if (now.kind === 'quiz') { var q = now.asks[at]; return 'A quiz, ' + now.title + '. ' + good + ' right so far. ' + (q ? 'They are at question ' + (at + 1) + ' of ' + now.asks.length + ': ' + q.ask + ' Right answer: ' + q.options[q.right] + '.' : 'It is finished, all ' + now.asks.length + ' questions.'); }
+    if (now.kind === 'game') return 'A game of X and O. They are X, you are O. Board, squares 1 to 9: ' + board.map(function (x, i) { return x || i + 1; }).join(' ') + '. ' + ({ X: 'They won.', O: 'You won.', '=': 'A draw.' }[Game.over(board)] || 'It is their move. Only the app can place it: if they seem to name a square, it was not understood, so ask for its number and never act as if they had moved.') + ' Rounds won: they ' + wins[0] + ', you ' + wins[1] + '.';
+    if (now.kind === 'practice') return 'Phrases to practise, ' + now.title + ': ' + now.phrases.map(function (p) { return p.join(' = '); }).join('; ');
+    if (now.kind === 'player') return now.items.length ? 'A video, paused while they talk: ' + now.items[at].title : 'A button that opens YouTube for ' + now.title + '.';
+    if (now.kind === 'shares') return 'The share price of ' + now.title + ': ' + now.price + ' ' + now.currency + ' on ' + now.day + '.';
+    if (now.kind === 'scores') return 'Cricket: ' + now.items.map(function (m) { return m.title + ': ' + m.status; }).join('; ');
     return 'The story ' + now.title + '.';
   }
   window.Screens = { show: show, hide: hide, hear: hear, about: about, start: function (what) { on = what; }, kind: function () { return now && now.kind; },
-    first: function () { return now && now.kind === 'steps' && at === 0 ? now.steps[0] : null; },
+    play: play, pause: pause, mark: mark, turn: function () { fresh = true; unread = false; },
+    first: function () {   // what follows the answer, once: a step or question to read, or something to play
+      if (!unread || !now) return null;
+      unread = false;
+      return now.kind === 'steps' ? now.steps[at] : now.kind === 'quiz' && now.asks.length ? question() : now.kind === 'player' && now.items.length ? { play: 'wanted' } : null;
+    },
     feel: function (mood) { if (mood) body.dataset.feel = mood; else delete body.dataset.feel; } };
 })();

@@ -19,7 +19,7 @@ from ..desk import attention, store
 from ..sections import search
 from ..sections.gateway import NoProviderAvailable, fetch
 from . import accounts as acc
-from . import learning, today
+from . import helpers, learning, today
 from .runtime import client, tx
 from .services import ServiceError
 
@@ -225,7 +225,7 @@ def register(app: FastAPI, h: SimpleNamespace) -> None:
             all_ = [{"id": x["id"], "text": learning.in_words(x), "kind": x["kind"]} for x in learning.mine(conn, user["id"])]
             habits, heard = [x for x in all_ if x["kind"] != "heard"], [x for x in all_ if x["kind"] == "heard"]
             gaps = learning.gaps(conn, user["id"])
-        return h.render(request, "skills.html", user=user, skills=rows, habits=habits, heard=heard, gaps=gaps)
+        return h.render(request, "skills.html", user=user, skills=rows, habits=habits, heard=heard, gaps=gaps, helpers=helpers.HELPERS)
 
     @app.post("/skills/{skill_id}/back", include_in_schema=False)
     async def back(request: Request, skill_id: str):

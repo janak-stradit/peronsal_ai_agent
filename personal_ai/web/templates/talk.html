@@ -15,6 +15,8 @@
   <script src="/static/voice.js" defer></script>
   {% if only_me %}<script src="/static/ears.js" defer></script>{% endif %}
   {% if live_ears() %}<script src="/static/live.js" defer></script>{% endif %}
+  <script src="/static/player.js" defer></script>
+  <script src="/static/game.js" defer></script>
   <script src="/static/screens.js" defer></script>
   <script src="/static/talk.js" defer></script>
 </head>
@@ -36,7 +38,9 @@
     <button type="button">Will it rain this evening?</button>
     <button type="button">Cricket news every evening at 8</button>
     <button type="button">I want to teach you something new</button>
+    <button type="button">Play X and O with me</button>
   </div>
+  <p class="as" id="as" hidden></p>
   <div class="log" id="log" role="log" aria-label="Conversation" tabindex="0"></div>
   <section id="screen" class="screen" aria-label="On your screen" hidden></section>
   <div id="card"></div>
@@ -64,6 +68,7 @@
   {% if live_ears() %}<p>When we talk {{ live_names(" or ") }}, I turn your voice into words myself and then throw the sound away. Only the words go to the AI that answers you.</p>{% endif %}
   <p>{% if live_ears() %}In other languages, or if my own listening isn't available,{% else %}To understand you,{% endif %} your browser may send your voice to its maker, such as Google or Apple.{% if (own_voice() or '').split()|length < 10 %} In languages I have no voice of my own for, it may also send my answers there, to read them out.{% endif %}</p>
   <p>{% if live_ears() %}{% if only_me %}I also check that it's you.{% endif %}{% elif only_me %}I use the sound only to check that it's you, then throw it away.{% else %}I only receive the words.{% endif %} {% if user.keep_talks %}I keep our talks in this app, because you asked me to. You can read and delete them under <a href="/talks">Past talks</a>. I also note{% else %}I don't store the conversation. I do note{% endif %} what I couldn't do and what you search for, in a few words, on your <a href="/skills">Skills page</a>, where you can delete it.</p>
+  <p>When I play a video, YouTube's own player opens here, and YouTube learns what you watch. I don't listen while it plays.</p>
   {% if own_ears() %}<p><a href="/my-voice">{{ "I only listen to your voice" if only_me else "Noisy around you? Let me listen only to your voice" }}</a></p>{% endif %}
   {% if (own_voice() or "").split()|length > 1 %}<p style="font-size:13px">{{ voice_credits }}</p>{% endif %}
   <form method="dialog"><button class="btn-main">OK</button></form>

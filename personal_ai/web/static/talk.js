@@ -35,6 +35,7 @@
     listening: ["I'm listening", "Take your time. Press I'm done to send it at once."],
     thinking: ['One moment', "I'm thinking about it."],
     speaking: ['', 'Tap me to interrupt.'],
+    playing: ['Playing', "I'm not listening now. Tap the button to pause and talk."],
     muted: ["You're muted", "I can't hear you until you unmute."],
     paused: ['Still there?', 'Tap the button when you want to go on.'],
     blocked: ["I can't hear you", 'The microphone is off for this app. In a browser, press the icon next to the address and allow it. In the installed app, open your device settings, find this app and allow the microphone.'],
@@ -43,7 +44,7 @@
   };
 
   // The big button is always in the same place; what it does follows what is happening.
-  var MAIN = { listening: "I'm done", thinking: 'Stop', speaking: 'Let me speak', muted: 'Unmute', paused: 'Keep talking', blocked: 'Try again' };
+  var MAIN = { listening: "I'm done", thinking: 'Stop', speaking: 'Let me speak', playing: 'Let me speak', muted: 'Unmute', paused: 'Keep talking', blocked: 'Try again' };
 
   function set(next, title, hint) {
     state = next; body.dataset.state = next;
@@ -53,7 +54,7 @@
     if (near) hear();
     $('bird').disabled = next !== 'speaking';
     var inCall = talking && !typing, fresh = next === 'ready' && !history.length;
-    body.toggleAttribute('data-asking', !!(pending && pending.ready) && /speaking|listening|typing/.test(next));
+    body.toggleAttribute('data-asking', !!(pending && pending.ready) && /speaking|listening|typing|playing/.test(next));
     $('type').hidden = !typing; $('start').hidden = typing; $('mute').hidden = $('end').hidden = !inCall; $('tongue').hidden = $('past').hidden = inCall;
     $('dock').hidden = next === 'done'; $('after').hidden = $('did').hidden = next !== 'done';
     $('start').lastElementChild.textContent = MAIN[next] || 'Tap and talk';
@@ -334,17 +335,18 @@
     return saying = me;
   }
 
-  function say(text, aside, spoken) {  // spoken: the language of this answer, when it isn't the chosen one
+  function say(text, aside, spoken, then) {  // spoken: the language of this answer, when it isn't the chosen one. then: what comes after it instead of listening
+    then = then || listen;
     var c = spoken || code, p = add(el('p', text)); p.lang = c;
     if (!aside) history.push({ role: 'assistant', text: text });  // private answers are never sent on to the model
     if (typing || !talking) { set(typing ? 'typing' : 'ready'); return; }
     hush(); set('speaking');
     if (c !== 'en' && !Voice.has(tag(c))) {   // the words are on the screen, but nothing here can say them
       $('note').textContent = "This browser has no " + $('lang').selectedOptions[0].textContent + " voice, so please read my answers. Microsoft Edge has voices for more languages."; $('note').hidden = false;
-      setTimeout(function () { if (state === 'speaking') listen(); }, 1500 + text.length * 60); return;
+      setTimeout(function () { if (state === 'speaking') then(); }, 1500 + text.length * 60); return;
     }
     var at = 0, rest = el('span', '', 'rest'); read = 0; keepUp();
-    Voice.speak(text, listen, tag(c), function (piece) {   // what it hasn't read yet is lighter
+    Voice.speak(text, then, tag(c), function (piece) {   // what it hasn't read yet is lighter
       var i = text.indexOf(piece, at); if (i < 0) return;
       read = at / text.length; at = i + piece.length; rest.textContent = text.slice(at); p.replaceChildren(text.slice(0, at), rest); keepUp();
     });
@@ -357,15 +359,31 @@
     if (code !== 'en' && !Voice.has(tag(code))) { listen(); return; }
     set('speaking'); Voice.speak(step, listen, tag(code), function () {});
   }
-  Screens.start({ ask: function (text, shown) { if (state === 'thinking') return; if (talking || typing) said(text, shown); else start(text); },
+  // A song or a video. The microphone is off while it plays, or it would answer the singer.
+  var begun = null;
+  function after(what) {
+    clearTimeout(begun);
+    if (what === 'wanted') begun = setTimeout(function () { if (state === 'playing') $('hint').textContent = 'If nothing plays, press play on the video.'; }, 6000);
+    if (what === 'wanted') { hush(); silence(); Screens.play(); if (talking && !typing) set('playing'); else if (state !== 'typing') set(typing ? 'typing' : 'ready'); }
+    else if (what === 'playing') { if (talking && !typing && /listening|muted/.test(state) && !live) { hush(); set('playing'); } else if (/thinking|speaking/.test(state)) Screens.pause(); }
+    else if (talking && !typing && (state === 'playing' || what === 'said')) listen();
+  }
+  function readPhrase(words, c) {
+    if (state === 'thinking') return;
+    hush(); silence();
+    if (!Voice.has(tag(c))) { $('note').textContent = "I have no voice for that language here, so please read it."; $('note').hidden = false; if (talking && !typing) listen(); return; }
+    Voice.unlock().then(function () { if (talking && !typing) set('speaking'); Voice.speak(words, function () { if (talking && !typing) listen(); }, tag(c), function () {}); });
+  }
+  function next(what) { if (what.play) after(what.play); else readStep(what); }   // a step or question to read, or something to play
+  Screens.start({ phrase: readPhrase, play: after, ask: function (text, shown) { if (state === 'thinking') return; if (talking || typing) said(text, shown); else start(text); },
     step: function (step) { if (state !== 'thinking') readStep(step); } });
 
   // ---------------------------------------------------------------- one turn
   function said(text, shown, keepNote) {
     if (state === 'thinking') return;
     var step = shown || pending ? null : Screens.hear(text);
-    if (step) { forget(); quiet = ignored = 0; readStep(step); return; }
-    Screens.feel();
+    if (step) { forget(); quiet = ignored = 0; if (step.play) { $('words').value = ''; after(step.play === 'wanted' ? 'wanted' : 'said'); } else readStep(step); return; }
+    Screens.turn(); Screens.feel(); Screens.pause(); $('as').hidden = true;
     hush(); silence(); heard(shown || text, true); quiet = ignored = 0;
     var row = $('log').querySelector('.you:last-of-type'), spoken = !typing && !shown;
     var left = $('log').querySelector('.missed'); if (left) left.remove();
@@ -386,6 +404,7 @@
       if (r.ok && /ndjson/.test(r.headers.get('content-type'))) return lines(r, function (d) {
         if (mine !== turn) return;
         if (d.screen) { screen = true; Screens.show(d.screen, tag(code)); keepUp(); }
+        if (d.helper) { $('as').textContent = d.helper.name; $('as').hidden = false; }
         if (d.mood) { if (talk) talk.look(d.mood); else looks.push(d.mood); }
         if (!d.say) return;
         if (!talk) { talk = aloud(code); looks.forEach(talk.look); }
@@ -403,7 +422,8 @@
       if (d.heard && row) { row.textContent = d.heard; history.forEach(function (h) { if (h.role === 'user' && h.text === text) h.text = d.heard; }); }
       if (spoken && row) correctable(row);
       if (d.screen && !screen) Screens.show(d.screen, tag(code)); else if (!d.screen && (d.card || /weather|story/.test(Screens.kind()))) Screens.hide();
-      var first = d.screen ? Screens.first() : null;
+      var first = (d.mark !== undefined && Screens.mark(d.mark)) || Screens.first();
+      if (first && first.play && (typing || !talking)) { after(first.play); first = null; }
       undo = d.done && d.done.undo || null;
       if (d.keep) pending = asked;
       else { pending = d.pending ? { action: d.pending, ready: !!d.card } : null; $('card').replaceChildren(); }
@@ -412,12 +432,12 @@
       if (d.undone) did.forEach(function (x) { if (x.undo === back) x.gone = true; }); else if (d.done) did.push(d.done);
       if (d.note) { $('note').textContent = d.note; $('note').hidden = false; } else if (!keepNote) $('note').hidden = true;
       (d.runs || []).forEach(follow);
-      if (!talk) say(d.say, d.private, d.lang);
+      if (!talk) say(d.say, d.private, d.lang, first && function () { next(first); });
       else {   // most of it has been read out already; what is left may be the app's own words, in another language
         var left = d.rest === undefined ? d.say : d.rest, same = (d.lang || code) === code;
         if (left && same) { talk.add(left); left = ''; }
         if (state === 'speaking') set('speaking');
-        talk.done(function () { if (left) say(left, d.private, d.lang); else if (first && talking && !typing) readStep(first); else if (talking && !typing) listen(); else if (!ended) set(typing ? 'typing' : 'ready'); });
+        talk.done(function () { if (left) say(left, d.private, d.lang, first && function () { next(first); }); else if (first && talking && !typing) next(first); else if (talking && !typing) listen(); else if (!ended) set(typing ? 'typing' : 'ready'); });
       }
       if (ended) { wrapUp(); if (!d.undone) $('hint').textContent = d.say; }
       if (d.sources && d.sources.length) showSources(d.sources);
@@ -551,6 +571,7 @@
     if (state === 'listening' && near) Live.tell({ done: true });
     else if (state === 'listening') { if (rec) rec.finish(); }
     else if (state === 'speaking' && talking) interrupt();
+    else if (state === 'playing') { Screens.pause(); if (muted) { $('mute').click(); } listen(); }
     else if (state === 'thinking') cancel();
     else if (state === 'muted') $('mute').click();
     else start();
@@ -560,7 +581,7 @@
   $('more').addEventListener('click', function () { $('voiceNote').showModal(); });
   $('end').addEventListener('click', function () {
     turn++; ended = true; if (request) { request.abort(); request = null; }
-    Screens.hide(); Screens.feel(); pending = null; stop('ready', 'Talk to you soon', body.hasAttribute('data-keep') ? "You'll find this talk under Past talks." : "I don't keep what we said.");
+    Screens.feel(); pending = null; $('as').hidden = true; talking = false; Screens.hide(); stop('ready', 'Talk to you soon', body.hasAttribute('data-keep') ? "You'll find this talk under Past talks." : "I don't keep what we said.");
     if (did.length) { wrapUp(); $('again').focus(); } else $('start').focus();
   });
   $('bird').addEventListener('click', interrupt);
@@ -580,7 +601,7 @@
   var away = null;
   function leave() {
     if (!document.hidden || !talking) return;
-    if (judging || /thinking|speaking/.test(state) || (live && live.textContent)) { away = setTimeout(leave, 2000); return; }
+    if (judging || /thinking|speaking|playing/.test(state) || (live && live.textContent)) { away = setTimeout(leave, 2000); return; }
     stop('paused');
   }
   document.addEventListener('visibilitychange', function () { clearTimeout(away); if (document.hidden && talking) away = setTimeout(leave, 15000); });

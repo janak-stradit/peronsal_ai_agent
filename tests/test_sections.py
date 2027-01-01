@@ -148,7 +148,7 @@ class SectionsTestBase(WebTestBase):
         self.llm = FakeLLM(NEWS_JSON)
         self.chains = {"news": [self.news], "weather": [self.weather]}
         deps = sec.Deps(settings=dataclasses.replace(self.settings, scheduler_enabled=False, llm_provider="anthropic"),
-                        providers=lambda kind: self.chains[kind],
+                        providers=lambda kind: self.chains.get(kind, []),
                         geocode=lambda q: PUNE if "pune" in q.lower() else None,
                         llm_factory=lambda: self.llm, send_mail=self._capture_mail)
         self.deps = deps

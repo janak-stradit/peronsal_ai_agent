@@ -7,7 +7,7 @@
 .talk-head svg { width: 20px; height: 20px; } .talk-head [aria-pressed=true] { text-decoration: underline; }
 /* The room around the giant takes a colour for what is happening, so one look is enough. The words say it too. */
 .app.talk { display: flex; flex-direction: column; --room: #0B6158; --on: #fff; --tall: 38dvh; }
-.talk[data-state=listening] { --room: #56BDA6; --on: var(--ink); } .talk[data-state=thinking] { --room: #3A626D; } .talk:is([data-state=muted], [data-state=paused]) { --room: #2B4E57; }
+.talk[data-state=listening] { --room: #56BDA6; --on: var(--ink); } .talk[data-state=thinking] { --room: #3A626D; } .talk[data-state=playing] { --room: #4C5B94; } .talk:is([data-state=muted], [data-state=paused]) { --room: #2B4E57; }
 .talk:is([data-state=speaking], [data-asking]) { --room: #A9D3EA; --on: var(--ink); } .talk[data-state=blocked] { --room: #F2AF94; --on: var(--ink); }
 .talk:is([data-state=listening], [data-state=thinking], [data-state=speaking], [data-state=muted], [data-state=done]) { --tall: 35dvh; } .talk[data-state=typing] { --tall: 27dvh; } .talk[data-asking] { --tall: 27dvh; }
 .room { position: relative; flex: none; height: var(--tall); overflow: hidden; display: flex; align-items: flex-end; justify-content: center; background: var(--room); color: var(--on); border-radius: 0 0 50% 50% / 0 0 40px 40px; }
@@ -111,3 +111,16 @@
 [data-feel=glad] .giant[data-mood=happy] .open-eyes, [data-feel=sleepy] .giant[data-mood=happy] :is(.open-eyes, .smile), [data-feel=surprised] .giant[data-mood=happy] .smile { display: none; }
 [data-feel=glad] .giant[data-mood=happy] .glad-eyes, [data-feel=sleepy] .giant[data-mood=happy] :is(.shut-eyes, .zz), [data-feel=surprised] .giant[data-mood=happy] .talk { display: inline; }
 [data-feel=glad] .giant[data-mood=happy] .cheeks { opacity: .85; } [data-feel=surprised] .giant[data-mood=happy] .eye { transform: scale(1.3); animation: none; } [data-feel=thinking] .giant[data-mood=happy] .look { transform: translate(5px, -6px) !important; }
+/* Who is helping, a quiz, phrases, prices, scores and the player */
+.as { align-self: flex-start; padding: 4px 12px; border-radius: 14px; background: #2B4E57; color: #FFD67A; font-size: 15px; font-weight: 600; }
+.qz { display: grid; gap: 8px; } .qz-pick { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 12px; border: 1px solid #8FA9AF; border-radius: 16px; background: #fff; color: inherit; font: inherit; text-align: start; cursor: pointer; overflow-wrap: anywhere; } .qz-pick:hover { border-color: #0B6158; } .qz-pick b { color: #0B6158; } .screen .qz-said { margin-top: 6px; font-weight: 600; } .screen .qz-end { font: 600 44px/1.2 "Bricolage Grotesque", Figtree, sans-serif; }
+.ph { display: flex; align-items: center; justify-content: space-between; gap: 10px; } .ph b { font-size: 19px; } .ph svg { flex: none; } .nw small, .sc-in { display: block; color: #41595F; font-size: 15px; } .sc-in { color: inherit; }
+.screen .sh-now { font: 600 36px/1.2 "Bricolage Grotesque", Figtree, sans-serif; } .sh-up { color: #0B6158; font-weight: 600; } .sh-down { color: #A3321A; font-weight: 600; }
+.screen iframe { display: block; width: 100%; aspect-ratio: 16 / 9; min-height: 200px; margin: 10px 0; border: 0; border-radius: 12px; background: #000; } .screen.player { max-height: none; } .talk-main > .screen.player { flex: none; } .player .st-do > * { flex: 1; min-height: 48px; display: grid; place-items: center; }
+/* On a phone the last answer makes room for what they are busy with */
+@media not all and (min-width: 640px) and (orientation: landscape) {
+  .talk:is([data-screen=player][data-state=playing], :is([data-screen=quiz], [data-screen=game]):is([data-state=listening], [data-state=speaking])):not(:has(.live, .missed, .correct)) .log { display: none; }
+  .talk:is([data-screen=quiz], [data-screen=game]) .screen { max-height: none; } .talk:is([data-screen=quiz], [data-screen=game]) .as { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+.xo { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; width: min(100%, 27dvh, 252px); margin: 8px auto 10px; } .xo button { aspect-ratio: 1; max-height: 92px; width: 100%; border: 0; border-radius: 16px; background: #fff; color: #5B7B83; font: 600 18px Figtree, sans-serif; cursor: pointer; } .xo button:not(:disabled):hover { background: #D8ECE6; }
+.app .xo button:disabled { opacity: 1; cursor: default; } .xo .xo-X, .xo .xo-O { font: 600 44px/1 "Bricolage Grotesque", Figtree, sans-serif; } .xo .xo-X { color: #0B6158; } .xo .xo-O { color: #A3321A; } .xo .xo-won { background: #FFD67A !important; } .xo-again { width: 100%; min-height: 48px; margin-bottom: 8px; }
