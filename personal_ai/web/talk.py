@@ -439,7 +439,7 @@ def spoken_search(text: str) -> str:
 def spoken_play(text: str) -> str:
     """"Play Kesariya", "put on some jazz": what to play, or ""."""
     m = re.match(r"\W*(?:(?:can|could|would) you |please )*(?:play|put on)\s+(?:me )?(?:(?:the|a|an|some) )?(?:(?:song|video)s? )?(.{2,}?)(?: (?:on|from) youtube| for me| please)*\W*$", text, re.I)
-    return m.group(1).strip() if m and not re.match(r"(?:a )?(?:game|quiz|tic.?tac.?toe|noughts|x (?:and|&|or) [o0])\b", m.group(1), re.I) else ""
+    return m.group(1).strip() if m and not screens.spoken_game(m.group(1)) and not re.match(r"(?:a )?(?:game|quiz|tic.?tac.?toe|noughts|x (?:and|&|or) [o0])\b", m.group(1), re.I) else ""
 
 
 def simple_turn(t: SimpleNamespace, text: str, pending: dict | None) -> dict:
@@ -463,9 +463,10 @@ def simple_turn(t: SimpleNamespace, text: str, pending: dict | None) -> dict:
         return {"say": "Here's what I found. " + " ".join(
             f"{r['title'].rstrip('.')}, from {r['source']}." + (f" {to_say(r['summary'], 220).removesuffix(' The rest is on your Today page.')}" if r.get("summary") else "")
             for r in found) if found else f"I didn't find anything about {wanted}."}
-    if re.search(r"\b(x (and|&|or) [o0]|tic.?tac.?toe|noughts and crosses)\b", low):
-        t.show({"screen": screens.game()})
-        return {"say": "You're X. Your move!"}
+    playing = screens.spoken_game(low)
+    if playing:
+        t.show({"screen": screens.game(playing)})
+        return {"say": "You're X. Your move!" if playing == "xo" else "Let's play!"}
     wanted = spoken_play(text)
     if wanted:
         t.play(wanted)

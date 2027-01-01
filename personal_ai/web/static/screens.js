@@ -74,16 +74,15 @@
       box.append(el('h2', s.title), list);
     },
     game: function (s) {
-      var grid = el('div', null, 'xo'), won = Game.line(board), end = Game.over(board), row = el('div', null, 'st-do'), names = { easy: 'Easy', normal: 'Normal', hard: 'Hard' };
+      if (s.game !== 'xo') return other(s);
+      var grid = el('div', null, 'xo'), won = Game.line(board), end = Game.over(board);
       board.forEach(function (x, i) {
         var b = button(x || String(i + 1), x ? 'xo-' + x : '', function () { on.step(put(i)); });
         b.disabled = !!x || !!end; if (won && won.indexOf(i) >= 0) b.classList.add('xo-won');
         b.setAttribute('aria-label', 'Square ' + (i + 1) + (x ? ': ' + x : ', free')); grid.append(b);
       });
-      Object.keys(names).forEach(function (l) { var b = button(names[l], l === s.level ? 'btn-main' : 'btn-line', function () { s.level = l; on.step(deal()); }); b.setAttribute('aria-pressed', String(l === s.level)); row.append(b); });
       box.append(el('h2', s.title), el('p', verdict || mine(MOVE), 'st-at'), grid);
-      if (end) box.append(button('Play again', 'btn-main xo-again', function () { on.step(deal()); }));
-      box.append(row);
+      levels(s, end);
     },
     shares: function (s) {
       var n = function (x, most) { try { return new Intl.NumberFormat(lang, { maximumFractionDigits: most }).format(x); } catch (e) { return String(x); } };
@@ -141,6 +140,40 @@
       row.append(a); box.append(row);
     }
   };
+  function levels(s, end) {
+    var row = el('div', null, 'st-do'), names = { easy: 'Easy', normal: 'Normal', hard: 'Hard' };
+    Object.keys(names).forEach(function (l) { var b = button(names[l], l === s.level ? 'btn-main' : 'btn-line', function () { s.level = l; on.step(deal()); }); b.setAttribute('aria-pressed', String(l === s.level)); row.append(b); });
+    if (end) box.append(button('Play again', 'btn-main xo-again', function () { on.step(deal()); }));
+    box.append(row);
+  }
+  function other(s) {   // the games of games.js
+    var g = Games[s.game], area;
+    box.append(el('h2', s.title), el('p', verdict, 'st-at'));
+    if (s.game === 'four') {
+      area = el('div', null, 'c4');
+      for (var c = 0; c < 7; c++) (function (c) {
+        var b = button('', '', function () { on.step(put(c)); }), free = 0;
+        for (var k = Games.cells - 1; k >= 0; k--) { var i = c * Games.cells + k, x = g.board[i]; if (!x) free++; b.append(el('i', null, (x ? 'c4-' + x : '') + (g.won && g.won.indexOf(i) >= 0 ? ' c4-won' : i === g.last ? ' c4-last' : ''))); }
+        b.append(el('span', String(c + 1))); b.disabled = !free || !!g.end; b.setAttribute('aria-label', 'Column ' + (c + 1) + ', ' + free + ' free'); area.append(b);
+      })(c);
+    } else if (s.game === 'hands') {
+      area = el('div', null, 'rps');
+      ['✊', '✋', '✌️'].forEach(function (sign, i) {
+        var b = button('', g.yours === i ? 'rps-you' : '', function () { on.step(put(i)); }), me = el('b', sign); me.setAttribute('aria-hidden', 'true');
+        b.append(me, el('span', mine(g.HANDS[i]))); if (g.yours === i) b.append(el('small', 'You')); if (g.mine === i) b.append(el('small', 'Me')); area.append(b);
+      });
+    } else {
+      area = el('div', null, 'gn');
+      if (!g.end) {
+        var n = Math.floor((g.low + g.high) / 2), slide = el('input'), ok = button('Guess ' + n, 'btn-main', function () { on.step(put(+slide.value)); }), ends = el('div', null, 'gn-ends');
+        slide.type = 'range'; slide.min = g.low; slide.max = g.high; slide.value = n; slide.setAttribute('aria-label', 'Your guess'); slide.addEventListener('input', function () { ok.textContent = 'Guess ' + slide.value; });
+        ends.append(el('b', String(g.low)), el('b', String(g.high))); area.append(slide, ends, ok);
+      } else area.append(el('b', String(g.secret), 'gn-was'));
+      if (g.tried.length) area.append(el('small', 'Tried: ' + g.tried.join(', ')));
+    }
+    box.append(area, el('p', 'You ' + wins[0] + ' · Me ' + wins[1], 'gm-wins'));
+    if (!g.free) levels(s, g.end);
+  }
   function railway() {
     var by = el('p', 'Planned times, printed timetable 2026. Before you go, check ', 'by'), a = el('a', 'the live status'); a.href = 'https://enquiry.indianrail.gov.in/mntes/'; a.target = '_blank'; a.rel = 'noopener noreferrer';
     by.append(a, '.'); box.append(by);
@@ -166,13 +199,22 @@
     return Game.over(board) ? finish() : mine(MINE).replace('{n}', i + 1);
   }
   function finish() { var e = Game.over(board); if (e === 'X') wins[0]++; if (e === 'O') wins[1]++; return mine(END[e]); }
+  function told(r) {   // what a game of games.js says came of it
+    if (r.end === 'X') wins[0]++; if (r.end === 'O') wins[1]++;
+    var all = r.say.map(function (s) { return mine(s[0]).replace(/\{(\w)\}/g, function (_, k) { var v = s[1][k]; return typeof v === 'object' ? mine(v) : v; }); });
+    if (r.end && !r.done) all.push(mine(END[r.end]));
+    return all.join(' ');
+  }
   function put(i) {
     unread = false;
+    if (now.game !== 'xo') { verdict = told(Games[now.game].put(i)); draw(); return verdict; }
     if (board[i]) return mine(TAKEN);
     board[i] = 'X'; verdict = Game.over(board) ? finish() : reply(); draw(); return verdict;
   }
   function deal() {   // another round; the other one starts
-    unread = false; board = Array(9).fill(''); starts = starts === 'X' ? 'O' : 'X';
+    unread = false; starts = starts === 'X' ? 'O' : 'X';
+    if (now.game !== 'xo') { verdict = told(Games[now.game].deal(now.level, starts)); draw(); return verdict; }
+    board = Array(9).fill('');
     verdict = starts === 'O' ? reply() : mine(MOVE); draw(); return verdict;
   }
 
@@ -213,7 +255,9 @@
     fresh = false;
     if (!same && s.kind === 'game') { board = Array(9).fill(''); starts = 'X'; wins = [0, 0]; }
     if (!same) { at = good = 0; verdict = ''; unread = true; wants = false; }
-    now = s; lang = language || 'en'; draw();
+    now = s; lang = language || 'en';
+    if (!same && s.kind === 'game' && s.game !== 'xo') verdict = told(Games[s.game].deal(s.level, starts));
+    draw();
   }
   function hide() { if (now && now.kind === 'player') { Player.drop(); wants = false; if (on.play) on.play('closed'); } now = null; at = 0; unread = false; box.hidden = true; box.replaceChildren(); delete body.dataset.screen; }
 
@@ -235,7 +279,7 @@
     var said = bare(text).replace(/\bplease\b/, '').replace(/\s+/g, ' ').trim();
     if (now.kind === 'quiz') { var i = now.asks[at] ? chosen(text) : -1; return i < 0 ? null : pick(i); }
     if (now.kind === 'game') {
-      var end = Game.over(board), sq = Game.square(text), more = GO[2][1].has(said) || /^(play again|another round|new game|another one|फिर से खेलो|ફરીથી રમીએ)$/.test(said);
+      var g = now.game !== 'xo' && Games[now.game], end = g ? g.end && !g.free : Game.over(board), sq = g ? g.read(text) : Game.square(text), more = GO[2][1].has(said) || /^(play again|another round|new game|another one|फिर से खेलो|ફરીથી રમીએ)$/.test(said);
       return more ? deal() : sq >= 0 && !end ? put(sq) : null;
     }
     if (now.kind === 'player' && now.items.length) {
@@ -258,6 +302,7 @@
     if (now.kind === 'compare') return 'A comparison, ' + now.title + ': ' + now.names.join(', ') + '. ' + now.rows.map(function (r) { return r.join(' | '); }).join('; ');
     if (now.kind === 'steps') return 'Steps, ' + now.title + '. They are at step ' + (at + 1) + ' of ' + now.steps.length + ': ' + now.steps[at];
     if (now.kind === 'quiz') { var q = now.asks[at]; return 'A quiz, ' + now.title + '. ' + good + ' right so far. ' + (q ? 'They are at question ' + (at + 1) + ' of ' + now.asks.length + ': ' + q.ask + ' Right answer: ' + q.options[q.right] + '.' : 'It is finished, all ' + now.asks.length + ' questions.'); }
+    if (now.kind === 'game' && now.game !== 'xo') return 'A game on their screen. ' + Games[now.game].about() + ' Only the app can place a move: if they seem to make one, it was not understood, so ask them to say just that one word or number, or tap it. Rounds won: they ' + wins[0] + ', you ' + wins[1] + '.';
     if (now.kind === 'game') return 'A game of X and O. They are X, you are O. Board, squares 1 to 9: ' + board.map(function (x, i) { return x || i + 1; }).join(' ') + '. ' + ({ X: 'They won.', O: 'You won.', '=': 'A draw.' }[Game.over(board)] || 'It is their move. Only the app can place it: if they seem to name a square, it was not understood, so ask for its number and never act as if they had moved.') + ' Rounds won: they ' + wins[0] + ', you ' + wins[1] + '.';
     if (now.kind === 'practice') return 'Phrases to practise, ' + now.title + ': ' + now.phrases.map(function (p) { return p.join(' = '); }).join('; ');
     if (now.kind === 'player') return now.items.length ? 'A video, paused while they talk: ' + now.items[at].title : 'A button that opens YouTube for ' + now.title + '.';
@@ -273,7 +318,7 @@
     first: function () {   // what follows the answer, once: a step or question to read, or something to play
       if (!unread || !now) return null;
       unread = false;
-      return now.kind === 'steps' ? now.steps[at] : now.kind === 'quiz' && now.asks.length ? question() : now.kind === 'player' && now.items.length ? { play: 'wanted' } : null;
+      return now.kind === 'steps' ? now.steps[at] : now.kind === 'quiz' && now.asks.length ? question() : now.kind === 'player' && now.items.length ? { play: 'wanted' } : now.kind === 'game' && now.game !== 'xo' ? verdict : null;
     },
     feel: function (mood) { if (mood) body.dataset.feel = mood; else delete body.dataset.feel; } };
 })();

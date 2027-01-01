@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import json
+import re
 import unittest
+from pathlib import Path
 
 from personal_ai.sections.live_data import AlphaVantage, CricketData, Movies, YouTube, matches_of
 from personal_ai.sections.providers import ProviderError, provider_chain
@@ -109,6 +111,25 @@ class TheGame(unittest.TestCase):
         words, got = read("[as: company] [game: hard] You go first!")
         self.assertEqual((words, got[-1]["screen"]["level"]), ("You go first!", "hard"))
         self.assertEqual(read("[game: <b>]")[1][0]["screen"]["level"], "normal")
+
+    def test_which_game(self):
+        for note, want in (("four | hard", ("four", "hard")), ("hands", ("hands", "normal")), ("easy | number", ("number", "easy")), ("chess", ("xo", "normal"))):
+            got = read(f"[game: {note}] Ready?")[1][0]["screen"]
+            self.assertEqual((got["game"], got["level"]), want, note)
+
+    def test_games_asked_for_in_words(self):
+        for said, want in (("play connect four", "four"), ("let's play four in a row", "four"), ("Stone paper scissors!", "hands"), ("rock, paper, scissors", "hands"), ("can we play guess the number", "number"),
+                           ("Play x or 0", "xo"), ("play some music", ""), ("put four eggs in a bowl", ""), ("I need paper and scissors", "")):
+            self.assertEqual(screens.spoken_game(said), want, said)
+            self.assertFalse(want and talk.spoken_play(said), said)
+
+    def test_the_page_has_every_game(self):
+        static = Path(screens.__file__).parent / "static"
+        offered = re.search(r"window\.Games = \{([^}]*)\}", (static / "games.js").read_text()).group(1)
+        for name in set(screens.GAMES) - {"xo"}:
+            self.assertIn(f"{name}:", offered)
+            self.assertIn(f"{name} (", screens.ABOUT_NOTES)
+        self.assertIn("/static/games.js", (static.parent / "templates/talk.html").read_text())
 
 
 class InTheTalk(TalkBase):

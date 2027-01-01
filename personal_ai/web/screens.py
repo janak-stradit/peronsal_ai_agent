@@ -33,8 +33,9 @@ them, reads the questions out and counts. Answers of a few words, and be sure of
 the screen and they answer its question in other words, begin with [right] or [wrong] and react in one sentence: the app goes on by itself.
 - When they want to practise a language or learn phrases: [practice: title | code of that language, such as es, hi or en], then three to six notes \
 [phrase: the words in that language | what they mean]. The app reads each one in that language, so say out loud only one short sentence in the language you talk in.
-- When they want to play X and O (noughts and crosses, tic-tac-toe, X and 0): [game: normal], or easy or hard if they say so. They are X and you are O. The app plays your moves \
-and reads them out, so never name a move yourself: say one playful sentence. It is the only board game you have.
+- When they want to play a game on the screen: [game: name | level], where name is xo (X and O, noughts and crosses, tic-tac-toe), four (four in a row, connect four), hands (stone paper scissors, \
+rock paper scissors) or number (guess my number), and level is normal, or easy or hard if they say so. The app explains it, plays your moves and reads them out, so never explain it or name a move yourself: \
+say one short playful sentence. These four are the only ones you have; if they only ask for a game, ask which of them they'd like, and use no note yet.
 
 """ + helpers.ABOUT
 
@@ -126,7 +127,7 @@ class Notes:
             options = random.sample(parts[1:], len(parts) - 1)
             now["asks"].append({"ask": parts[0], "options": [o[:90] for o in options], "right": options.index(parts[1])})
         elif kind == "game":
-            self.screen = game(parts[0].lower())
+            self.screen = game(*(p.lower() for p in parts[:2]))
         elif kind == "practice" and len(parts) == 2 and re.fullmatch(r"[a-zA-Z]{2}(-[a-zA-Z]{2})?", parts[1]):
             self.screen = {"kind": "practice", "title": parts[0][:100], "lang": parts[1][:2].lower(), "phrases": []}
             return
@@ -160,9 +161,20 @@ def player(wanted: str, videos: list[dict]) -> dict:
             "more": "https://www.youtube.com/results?search_query=" + quote_plus(_short(wanted, 100))}
 
 
-def game(level: str = "normal") -> dict:
-    """X and O. The page plays it: see static/game.js."""
-    return {"kind": "game", "title": "X and O", "level": level if level in ("easy", "normal", "hard") else "normal"}
+GAMES = {"xo": "X and O", "four": "Four in a row", "hands": "Stone, paper, scissors", "number": "Guess my number"}
+_SPOKEN = {"xo": r"x (?:and|&|or) [o0]|tic.?tac.?toe|noughts and crosses", "four": r"(?:four|4) in a row|connect (?:four|4)",
+           "hands": r"(?:stone|rock)s?,? papers?,?(?: and| or)? scissors?", "number": r"guess (?:my|the|your|a) number|number guessing"}
+
+
+def game(*asked: str) -> dict:
+    """A game, by its name and level in any order. The page plays it: see static/game.js and games.js."""
+    name = next((a for a in asked if a in GAMES), "xo")
+    return {"kind": "game", "game": name, "title": GAMES[name], "level": next((a for a in asked if a in ("easy", "hard")), "normal")}
+
+
+def spoken_game(text: str) -> str:
+    """The game these words ask for, or ""."""
+    return next((k for k, words in _SPOKEN.items() if re.search(rf"\b(?:{words})\b", text, re.I)), "")
 
 
 def shares(found: list[dict], by: str) -> dict | None:
