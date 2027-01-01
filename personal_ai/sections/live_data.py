@@ -92,7 +92,7 @@ class AlphaVantage:
 
 class CricketData:
     """Current matches from CricketData.org. The free key allows 100 requests a day."""
-    name, label, kind, daily_limit, ttl_minutes = "cricketdata", "CricketData.org", "cricket", 95, 3
+    name, label, kind, daily_limit, ttl_minutes = "cricketdata", "CricketData.org", "cricket", 48, 5    # a look-up takes two requests
 
     def __init__(self, api_key: str, http: Http = http_get_json):
         self.api_key, self._http = api_key, http
@@ -100,25 +100,43 @@ class CricketData:
     def available(self) -> bool:
         return bool(self.api_key)
 
-    def fetch(self, request: dict) -> dict:
+    def _page(self, offset: int) -> dict:
         try:
-            data = self._http("https://api.cricapi.com/v1/currentMatches", {"apikey": self.api_key, "offset": 0}, timeout=WAIT)
+            data = self._http("https://api.cricapi.com/v1/currentMatches", {"apikey": self.api_key, "offset": offset}, timeout=WAIT)
         except ProviderError as e:
             raise ProviderError(str(e).replace(self.api_key, "…")) from None
         if data.get("status") != "success":
             raise ProviderError(str(data.get("reason") or "no reason given").replace(self.api_key, "…")[:300])
+        return data
+
+    def fetch(self, request: dict) -> dict:
+        first = self._page(0)
+        rows, total = first.get("data") or [], (first.get("info") or {}).get("totalRows") or 0
+        if rows and total > len(rows):
+            try:
+                rows = rows + (self._page(len(rows)).get("data") or [])
+            except ProviderError:
+                pass                    # the first ones are better than nothing
         out = []
-        for m in data.get("data") or []:
+        for m in rows:
             if not isinstance(m, dict) or not m.get("name"):
                 continue
-            innings = [f"{clean_text(s.get('inning'), 60)}: {s.get('r')}/{s.get('w')} ({s.get('o')} overs)"
+            innings = [f"{_innings(s.get('inning'))}: {s.get('r')}/{s.get('w')} ({s.get('o')} overs)"
                        for s in m.get("score") or [] if isinstance(s, dict) and s.get("r") is not None]
-            out.append({"title": clean_text(m["name"], 140), "status": clean_text(m.get("status"), 140), "innings": innings[-4:],
+            out.append({"title": clean_text(m["name"], 140), "teams": [clean_text(t, 60) for t in m.get("teams") or []][:2], "status": clean_text(m.get("status"), 140), "innings": innings[-4:],
                         "live": bool(m.get("matchStarted")) and not m.get("matchEnded")})
         return {"matches": out}
+
+
+def _innings(name) -> str:
+    """"Nepal,Oman Inning 1" is how the service sometimes names Nepal's innings."""
+    name = clean_text(name, 120)
+    if "," in name:
+        name = name.split(",")[0] + (re.search(r" Inning \d+$", name) or [""])[0]
+    return name[:1].upper() + name[1:]
 
 
 def matches_of(matches: list[dict], team: str) -> list[dict]:
     """Those of one team, or all; the ones being played come first."""
     words = team.lower().split()
-    return sorted((m for m in matches if all(w in m["title"].lower() for w in words)), key=lambda m: not m["live"])
+    return sorted((m for m in matches if all(w in " / ".join(m.get("teams") or [m["title"]]).lower().replace("/", " ").split() for w in words)), key=lambda m: not m["live"])

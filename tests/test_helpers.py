@@ -52,11 +52,19 @@ class TheServices(unittest.TestCase):
             self.assertNotIn("SECRET", str(e.exception))
 
     def test_matches(self):
-        data = {"status": "success", "data": [{"name": "Australia vs England", "status": "Won", "matchStarted": True, "matchEnded": True},
-                {"name": "India vs Australia", "status": "Live", "matchStarted": True, "matchEnded": False, "score": [{"r": 245, "w": 6, "o": 45.2, "inning": "India Inning 1"}]}]}
+        data = {"status": "success", "data": [{"name": "Australia vs England, India Cup", "teams": ["Australia", "England"], "status": "Won", "matchStarted": True, "matchEnded": True},
+                {"name": "India vs Australia", "teams": ["India", "Australia"], "status": "Live", "matchStarted": True, "matchEnded": False, "score": [{"r": 245, "w": 6, "o": 45.2, "inning": "india,Australia Inning 1"}]}]}
         got = CricketData("k", Http(data)).fetch({})["matches"]
-        self.assertEqual([m["title"] for m in matches_of(got, "australia")], ["India vs Australia", "Australia vs England"])
+        self.assertEqual([m["title"] for m in matches_of(got, "australia")], ["India vs Australia", "Australia vs England, India Cup"])
+        self.assertEqual(len(matches_of(got, "India")), 1)               # the name of a series is not a team
         self.assertEqual(matches_of(got, "India")[0]["innings"], ["India Inning 1: 245/6 (45.2 overs)"])
+
+    def test_all_pages_of_matches(self):
+        page = lambda name: {"status": "success", "info": {"totalRows": 2}, "data": [{"name": name, "teams": [name]}]}
+        http = Http(page("A"), page("B"))
+        self.assertEqual([m["title"] for m in CricketData("k", http).fetch({})["matches"]], ["A", "B"])
+        self.assertEqual(http.asked[1]["offset"], 1)
+        self.assertEqual(len(CricketData("k", Http(page("A"), ProviderError("slow"))).fetch({})["matches"]), 1)
 
     def test_left_out_without_a_key(self):
         from personal_ai.config import Settings
