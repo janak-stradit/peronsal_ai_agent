@@ -146,6 +146,27 @@
     if (end) box.append(button('Play again', 'btn-main xo-again', function () { on.step(deal()); }));
     box.append(row);
   }
+  function svg(tag, has, text) { var e = document.createElementNS('http://www.w3.org/2000/svg', tag); Object.keys(has).forEach(function (k) { e.setAttribute(k, has[k]); }); if (text) e.textContent = text; return e; }
+  function snakesBoard(g) {   // six by six, 1 at the bottom left, every other row running back
+    var b = svg('svg', { viewBox: '0 0 60 60', 'class': 'sl', role: 'img', 'aria-label': 'Board of ' + g.LAST + ' squares. You are on ' + g.at.X + ', I am on ' + g.at.O });
+    function mid(n) { var r = Math.floor((n - 1) / 6), c = (n - 1) % 6; return [(r % 2 ? 5 - c : c) * 10 + 5, 55 - r * 10]; }
+    for (var n = 1; n <= g.LAST; n++) { var p = mid(n); b.append(svg('rect', { x: p[0] - 5, y: p[1] - 5, width: 10, height: 10, 'class': n === g.LAST ? 'sl-end' : n % 2 ? 'sl-a' : 'sl-b' })); }
+    Object.keys(g.JUMPS).forEach(function (from) {
+      var a = mid(+from), z = mid(g.JUMPS[from]), dx = z[0] - a[0], dy = z[1] - a[1], far = Math.hypot(dx, dy), sx = -dy / far, sy = dx / far;   // s: sideways
+      function on_(t, side) { return (a[0] + dx * t + sx * side).toFixed(2) + ' ' + (a[1] + dy * t + sy * side).toFixed(2); }
+      if (g.JUMPS[from] > +from) {
+        var d = 'M' + on_(0, 1.5) + 'L' + on_(1, 1.5) + 'M' + on_(0, -1.5) + 'L' + on_(1, -1.5);
+        for (var k = 1, many = Math.round(far / 3.2); k < many; k++) d += 'M' + on_(k / many, 1.5) + 'L' + on_(k / many, -1.5);
+        b.append(svg('path', { d: d, 'class': 'sl-up' }));
+      } else {
+        b.append(svg('path', { d: 'M' + on_(0, 0) + 'C' + on_(0.2, 4) + ' ' + on_(0.35, 4) + ' ' + on_(0.5, 0) + 'S' + on_(0.8, -4) + ' ' + on_(1, 0), 'class': 'sl-down' }), svg('circle', { cx: a[0], cy: a[1], r: 1.9, 'class': 'sl-head' }));
+        [-0.7, 0.7].forEach(function (e) { var at_ = on_(0, e).split(' '); b.append(svg('circle', { cx: at_[0], cy: at_[1], r: 0.45, fill: '#fff' })); });
+      }
+    });
+    for (n = 1; n <= g.LAST; n++) { p = mid(n); b.append(svg('text', { x: p[0] - 4.3, y: p[1] - 1.9 }, String(n))); }   // over the snakes
+    ['X', 'O'].forEach(function (who) { if (!g.at[who]) return; var p = mid(g.at[who]), both = g.at.X === g.at.O; b.append(svg('circle', { cx: p[0] + (both ? who === 'X' ? -2.2 : 2.2 : 0), cy: p[1] + 1, r: 2.7, 'class': 'sl-' + who })); });
+    return b;
+  }
   function other(s) {   // the games of games.js
     var g = Games[s.game], area;
     box.append(el('h2', s.title), el('p', verdict, 'st-at'));
@@ -162,6 +183,11 @@
         var b = button('', g.yours === i ? 'rps-you' : '', function () { on.step(put(i)); }), me = el('b', sign); me.setAttribute('aria-hidden', 'true');
         b.append(me, el('span', mine(g.HANDS[i]))); if (g.yours === i) b.append(el('small', 'You')); if (g.mine === i) b.append(el('small', 'Me')); area.append(b);
       });
+    } else if (s.game === 'snakes') {
+      area = el('div', null, 'sl-all');
+      var line = el('div', null, 'sl-row'), side = function (who, name) { var p = el('p', null, 'sl-who'); p.append(el('i', null, 'sl-dot sl-dot-' + who), el('b', name + ' ' + (g.at[who] || 'start')), el('small', g.dice[who] ? 'rolled ' + g.dice[who] : '')); return p; };
+      line.append(side('X', 'You')); line.append(g.end ? button('Play again', 'btn-main xo-again', function () { on.step(deal()); }) : button('Roll', 'btn-main', function () { on.step(put(0)); })); line.append(side('O', 'Me'));
+      area.append(line, snakesBoard(g));   // the button first: on a small phone the board may run past the edge
     } else {
       area = el('div', null, 'gn');
       if (!g.end) {
@@ -172,7 +198,7 @@
       if (g.tried.length) area.append(el('small', 'Tried: ' + g.tried.join(', ')));
     }
     box.append(area, el('p', 'You ' + wins[0] + ' · Me ' + wins[1], 'gm-wins'));
-    if (!g.free) levels(s, g.end);
+    if (!g.free && !g.luck) levels(s, g.end);
   }
   function railway() {
     var by = el('p', 'Planned times, printed timetable 2026. Before you go, check ', 'by'), a = el('a', 'the live status'); a.href = 'https://enquiry.indianrail.gov.in/mntes/'; a.target = '_blank'; a.rel = 'noopener noreferrer';
@@ -280,6 +306,7 @@
     if (now.kind === 'quiz') { var i = now.asks[at] ? chosen(text) : -1; return i < 0 ? null : pick(i); }
     if (now.kind === 'game') {
       var g = now.game !== 'xo' && Games[now.game], end = g ? g.end && !g.free : Game.over(board), sq = g ? g.read(text) : Game.square(text), more = GO[2][1].has(said) || /^(play again|another round|new game|another one|फिर से खेलो|ફરીથી રમીએ)$/.test(said);
+      if (g && g.luck && (sq >= 0 || GO[2][1].has(said))) return g.end ? deal() : put(0);   // "again" rolls again, and after the end either starts a new round
       return more ? deal() : sq >= 0 && !end ? put(sq) : null;
     }
     if (now.kind === 'player' && now.items.length) {

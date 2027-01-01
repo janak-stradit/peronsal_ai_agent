@@ -1,4 +1,4 @@
-/* Four in a row, stone paper scissors and guess my number. X is the person, O the assistant, as in game.js.
+/* Four in a row, stone paper scissors, guess my number and snakes and ladders. X is the person, O the assistant, as in game.js.
    Each game has deal(level, starts), put(move), read(words) and about(). What to say comes back as {say: [[words in our languages, values], …], end: 'X', 'O', '=' or ''}.
    Nothing here touches the page or asks the AI; screens.js draws it and reads it out. */
 (function () {
@@ -112,5 +112,40 @@
     read: number,
     about: function () { return 'Guess my number: you thought of a number from 1 to ' + this.most + (this.end ? ', it was ' + this.secret : '. Only the app knows it, so never hint at it or judge a guess. By their guesses it is from ' + this.low + ' to ' + this.high) + '. Guesses so far: ' + (this.tried.join(', ') || 'none') + '. Guesses left: ' + this.left + '.'; }
   };
-  window.Games = { four: four, hands: hands, number: guess, column: top, cells: H };
+  // ---- snakes and ladders: 36 squares, so that a round stays short. Reaching or passing the last one wins
+  var JUMPS = { 2: 14, 4: 16, 10: 27, 21: 33, 18: 5, 24: 12, 29: 17, 35: 23 }, LAST = 36;
+  var ROLL = new Set(('roll|roll it|roll again|roll the dice|roll the die|roll dice|throw|throw it|throw the dice|dice|the dice|go|go on|my turn|next|your turn|ok roll|okay roll|i roll|role|role the dice|' +
+    'पासा|पासा फेंको|पासा फेंकिए|पासा फेंकता हूँ|पासा फेंकती हूँ|फेंको|चलो|रोल|रोल करो|પાસો|પાસો ફેંકો|પાસા ફેંકો|ફેંકો|ચાલો|રોલ|રોલ કરો|फासा|फासा टाक|फासा टाका|टाक|पासा टाक|ছক্কা|ছক্কা মারো|গুটি ফেলো|চালো|রোল|' +
+    'பகடை|பகடை உருட்டு|உருட்டு|ரோல்|పాచిక|పాచిక వెయ్యి|పాచికలు వెయ్యి|వెయ్యి|రోల్|tira|tirar|tira el dado|lanza|lanza el dado|dado|lance|lance le dé|je lance|dé|würfeln|würfel|würfle|ich würfle').split('|'));
+  var snakes = {
+    luck: true,   // only dice: no levels
+    ASK: { en: 'First to square {m} wins. Say roll!', hi: 'जो पहले {m} पर पहुँचे, वह जीता। रोल बोलिए!', gu: 'જે પહેલાં {m} પર પહોંચે તે જીતે. રોલ બોલો!', mr: 'जो आधी {m} वर पोहोचेल तो जिंकेल. रोल म्हणा!', bn: 'যে আগে {m} নম্বরে পৌঁছাবে সে জিতবে। রোল বলুন!', ta: 'முதலில் {m} ஐ அடைபவர் வெற்றி. ரோல் சொல்லுங்கள்!', te: 'ముందు {m} చేరినవారు గెలుస్తారు. రోల్ అనండి!', es: 'Gana quien llegue antes a la {m}. ¡Di tira!', fr: 'Le premier à la case {m} gagne. Dis lance !', de: 'Wer zuerst auf Feld {m} ist, gewinnt. Sag würfeln!' },
+    X: { en: 'You roll {d}:', hi: 'आपका पासा {d}:', gu: 'તમારો પાસો {d}:', mr: 'तुमचा फासा {d}:', bn: 'আপনার ছক্কা {d}:', ta: 'உங்கள் பகடை {d}:', te: 'మీ పాచిక {d}:', es: 'Tú sacas {d}:', fr: 'Tu fais {d} :', de: 'Du würfelst {d}:' },
+    O: { en: 'I roll {d}:', hi: 'मेरा पासा {d}:', gu: 'મારો પાસો {d}:', mr: 'माझा फासा {d}:', bn: 'আমার ছক্কা {d}:', ta: 'என் பகடை {d}:', te: 'నా పాచిక {d}:', es: 'Yo saco {d}:', fr: 'Je fais {d} :', de: 'Ich würfle {d}:' },
+    TO: { en: 'square {n}.', hi: '{n} पर।', gu: '{n} પર.', mr: '{n} वर.', bn: '{n} নম্বরে।', ta: '{n} க்கு.', te: '{n} కి.', es: 'casilla {n}.', fr: 'case {n}.', de: 'Feld {n}.' },
+    UP: { en: 'up a ladder to {n}!', hi: 'सीढ़ी चढ़कर {n} पर!', gu: 'સીડી ચડીને {n} પર!', mr: 'शिडी चढून {n} वर!', bn: 'মই বেয়ে {n} নম্বরে!', ta: 'ஏணியில் ஏறி {n} க்கு!', te: 'నిచ్చెన ఎక్కి {n} కి!', es: '¡sube la escalera a la {n}!', fr: "l'échelle monte à la case {n} !", de: 'die Leiter hoch auf {n}!' },
+    DOWN: { en: 'oh no, a snake! Down to {n}.', hi: 'अरे, साँप! नीचे {n} पर।', gu: 'અરે, સાપ! નીચે {n} પર.', mr: 'अरेरे, साप! खाली {n} वर.', bn: 'ইশ, সাপ! নেমে {n} নম্বরে।', ta: 'ஐயோ, பாம்பு! கீழே {n} க்கு.', te: 'అయ్యో, పాము! కిందకు {n} కి.', es: '¡ay, una serpiente! Baja a la {n}.', fr: 'aïe, un serpent ! Retour à la case {n}.', de: 'oh nein, eine Schlange! Runter auf {n}.' },
+    NEXT: { en: 'Your roll!', hi: 'आपकी बारी!', gu: 'તમારો વારો!', mr: 'तुमची पाळी!', bn: 'আপনার পালা!', ta: 'உங்கள் முறை!', te: 'మీ వంతు!', es: '¡Te toca!', fr: 'À toi !', de: 'Du bist dran!' },
+    JUMPS: JUMPS, LAST: LAST,
+    deal: function (level, starts) {
+      this.at = { X: 0, O: 0 }; this.dice = { X: 0, O: 0 }; this.end = '';
+      var say = [[this.ASK, { m: LAST }]]; if (starts === 'O') say = this.roll('O').concat([[this.NEXT]]);
+      return { say: say, end: '' };
+    },
+    roll: function (who) {   // one throw, and what to say about it
+      var d = 1 + any(6), on = Math.min(LAST, this.at[who] + d), n = JUMPS[on] || on;
+      this.dice[who] = d; this.at[who] = n; if (n === LAST) this.end = who;
+      return [[this[who], { d: d }], [n > on ? this.UP : n < on ? this.DOWN : this.TO, { n: n }]];
+    },
+    put: function () {
+      var say = this.roll('X'); if (!this.end) say = say.concat(this.roll('O')); if (!this.end) say.push([this.NEXT]);
+      return { say: say, end: this.end };
+    },
+    read: function (text) { return ROLL.has(plain(text).replace(/ please$/, '')) ? 0 : -1; },
+    about: function () {
+      return 'Snakes and ladders, first to square ' + LAST + ', pure luck. They are on ' + this.at.X + ', you are on ' + this.at.O + ' (0 is the start).' + (this.dice.X ? ' They last rolled ' + this.dice.X + '.' : '') + (this.dice.O ? ' You last rolled ' + this.dice.O + '.' : '') +
+        (this.end ? this.end === 'X' ? ' They won.' : ' You won.' : ' They roll next, by saying roll.') + ' The app rolls for both: never name a roll or a square yourself.';
+    }
+  };
+  window.Games = { four: four, hands: hands, number: guess, snakes: snakes, column: top, cells: H };
 })();

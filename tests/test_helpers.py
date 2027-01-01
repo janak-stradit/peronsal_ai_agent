@@ -113,13 +113,13 @@ class TheGame(unittest.TestCase):
         self.assertEqual(read("[game: <b>]")[1][0]["screen"]["level"], "normal")
 
     def test_which_game(self):
-        for note, want in (("four | hard", ("four", "hard")), ("hands", ("hands", "normal")), ("easy | number", ("number", "easy")), ("chess", ("xo", "normal"))):
+        for note, want in (("four | hard", ("four", "hard")), ("hands", ("hands", "normal")), ("easy | number", ("number", "easy")), ("snakes", ("snakes", "normal")), ("chess", ("xo", "normal"))):
             got = read(f"[game: {note}] Ready?")[1][0]["screen"]
             self.assertEqual((got["game"], got["level"]), want, note)
 
     def test_games_asked_for_in_words(self):
         for said, want in (("play connect four", "four"), ("let's play four in a row", "four"), ("Stone paper scissors!", "hands"), ("rock, paper, scissors", "hands"), ("can we play guess the number", "number"),
-                           ("Play x or 0", "xo"), ("play some music", ""), ("put four eggs in a bowl", ""), ("I need paper and scissors", "")):
+                           ("Play x or 0", "xo"), ("play snakes and ladders", "snakes"), ("snake & ladder please", "snakes"), ("are snakes dangerous", ""), ("play some music", ""), ("put four eggs in a bowl", ""), ("I need paper and scissors", "")):
             self.assertEqual(screens.spoken_game(said), want, said)
             self.assertFalse(want and talk.spoken_play(said), said)
 
