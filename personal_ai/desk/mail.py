@@ -151,7 +151,7 @@ def keep(d: Desk, box_id, rows: list[dict] | None, problem: str = "", refused: b
     execute(d.conn, "UPDATE desk.mailboxes SET read_at = now(), tried_at = now(), problem = '', refused = false WHERE id = %s", (box["id"],))
 
 
-def refresh(db, user: dict, deps, only=None) -> None:
+def refresh(db, user: dict, deps, only=None, every: timedelta = EVERY) -> None:
     """Read the person's inboxes that are due, or the one they asked for."""
     from . import google
     if not ready(deps.settings):
@@ -160,7 +160,7 @@ def refresh(db, user: dict, deps, only=None) -> None:
         with store.scope(conn, user["id"], work_name=deps.settings.work_space_name) as d:
             due = query(d.conn, """SELECT b.id, b.email, b.secret, g.secret AS google FROM desk.mailboxes b LEFT JOIN desk.google g ON g.id = b.google_id
                                    WHERE %s::uuid = b.id OR %s::uuid IS NULL AND NOT b.refused AND (b.tried_at IS NULL OR b.tried_at < %s)""",
-                        (only, only, datetime.now(timezone.utc) - EVERY))
+                        (only, only, datetime.now(timezone.utc) - every))
     for box in due:
         rows, problem, refused = None, "", False
         try:

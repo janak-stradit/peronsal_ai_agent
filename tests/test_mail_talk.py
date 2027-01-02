@@ -11,6 +11,7 @@ from personal_ai.db import execute, query
 from personal_ai.desk import letters, mail
 from personal_ai.sections import ops
 from personal_ai.web import mailtalk
+from personal_ai.web.services import ServiceError
 from tests.test_desk import DeskBase
 from tests.test_talk import Script, TalkBase, use
 
@@ -28,7 +29,8 @@ class Words(unittest.TestCase):
     def test_what_asks_for_mail(self):
         for said, want in (("Check my mail", {}), ("read my emails please", {}), ("Do I have any new mail?", {}), ("what's in my inbox", {}), ("hey, any new emails today?", {}),
                            ("read the mail from Ravi", {"who": "Ravi"}), ("any mail from Dana Lee?", {"who": "Dana Lee"}), ("read the latest mail", {"number": 0}), ("Read mail number 2", {"number": 1}),
-                           ("what is gmail", None), ("email me the news", None), ("send a mail to Ravi", None), ("reply to the mail from Ravi", None), ("read me my news", None), ("write an email", None),
+                           ("fetch my new mails", {}), ("any new mails received?", {}), ("have I received any new email today", {}), ("check my mail again", {}), ("new mail", {}),
+                           ("new mail to Ravi", None), ("what is gmail", None), ("email me the news", None), ("send a mail to Ravi", None), ("reply to the mail from Ravi", None), ("read me my news", None), ("write an email", None),
                            ("news every morning by email", None), ("the second one", None), ("next", None), ("delete my mail", None)):
             self.assertEqual(mailtalk.asked(said, False), want, said)
         for said, want in (("the second one", 1), ("next", "next"), ("read the last one", -1), ("number 3", 2)):
@@ -126,6 +128,19 @@ class Talking(DeskBase, TalkBase):
         self.ai(("read_mail", {"who": "Dana", "number": 1}), ("write_mail", {"to": "", "reply": True, "subject": "", "text": "ठीक है, कल मिलते हैं।"}))
         self.assertIn("Dana Lee wrote", self.say("so what did Dana tell me")["say"])      # a name beats a number
         self.assertEqual(self.say("जवाब दो", lang="hi")["lang"], "hi")
+
+    def test_a_mail_that_just_came_is_there_when_they_ask(self):
+        self.connect()
+        self.say("check my mail")
+        self.inbox.append(header("Mina", "mina@x.co", "Just now", "m9@x.co", 0))
+        execute(self.conn, "UPDATE desk.mailboxes SET tried_at = now() - interval '1 minute'")
+        self.assertIn("1: Mina, Just now.", self.say("check my mail again")["say"])
+
+        def broken(a, p):
+            raise ServiceError(503, "I couldn't reach Gmail.")
+        self.deps.extra["mail"] = broken
+        execute(self.conn, "UPDATE desk.mailboxes SET tried_at = now() - interval '1 minute'")
+        self.assertIn("I couldn't reach Gmail. So this may not be the newest. You have 3", self.say("check my mail")["say"])
 
     def test_a_reply_goes_out_after_a_yes_and_once(self):
         self.connect()

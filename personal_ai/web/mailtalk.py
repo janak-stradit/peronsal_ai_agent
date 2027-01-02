@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from cryptography.fernet import InvalidToken
 
@@ -21,13 +21,14 @@ from . import screens, today
 from .services import ServiceError
 
 log = logging.getLogger("personal_ai.web")
+FRESH = timedelta(seconds=20)         # they asked, so I look in Gmail again unless I just did
 LISTED, KEPT = 5, 1800               # mails in one list; how long I know which mail we were at (seconds)
 _at: dict[str, dict] = {}            # person: the mails last listed and the one being read. In memory only
 ALOUD = 700
 
 _MAIL = r"(?:e-?\s?mails?|mails?|inbox|gmail)"
 _NOT = re.compile(r"\b(?:every|daily|weekly|email me|mail me|send|write|draft|reply|answer|compose|routine|forward|delete|e?mail (?:to|that|about))\b", re.I)
-_LIST = re.compile(rf"^\W*(?:(?:please|can you|could you|hey|ok|okay|now|and)[\s,]+)*(?:read|check|show|open|see|tell me|what(?:'s| is| are)(?= (?:in|new|my|the)\b)|whats|any|do i have|have i got|did i get|are there|is there|how many)\b.*\b{_MAIL}\b\W*(?:please|today|now|for me|do i have)?\W*$", re.I)
+_LIST = re.compile(rf"^\W*(?:(?:please|can you|could you|hey|ok|okay|now|and)[\s,]+)*(?:read|check|show|open|see|fetch|get|refresh|tell me|have i (?:got|received)|did i receive|new|what(?:'s| is| are)(?= (?:in|new|my|the)\b)|whats|any|do i have|have i got|did i get|are there|is there|how many)\b.*\b{_MAIL}\b\W*(?:(?:please|today|now|again|for me|do i have|received|i received|arrived|came in|come in)\W*)*$", re.I)
 _FROM = re.compile(rf"\b{_MAIL}\b.*?\b(?:from|by)\s+(?P<who>[^?.!]{{2,60}}?)\W*(?:please|for me)?\W*$", re.I)
 _NTH = {"first": 0, "1st": 0, "one": 0, "1": 0, "latest": 0, "newest": 0, "second": 1, "2nd": 1, "two": 1, "2": 1, "third": 2, "3rd": 2, "three": 2, "3": 2, "fourth": 3, "four": 3, "4": 3, "fifth": 4, "five": 4, "5": 4, "last": -1, "next": "next", "again": "again"}
 _PICK = re.compile(rf"^\W*(?:please )?(?:read|open)?\s*(?:me )?(?:the )?(?:{_MAIL} )?(?:number )?(?P<n>{'|'.join(_NTH)})(?: (?:one|{_MAIL}))?(?: please)?\W*$", re.I)
@@ -88,6 +89,7 @@ class Mail:
 
     def __init__(self, db, user: dict, deps, client=None, lang: str = "en"):
         self.db, self.user, self.deps, self.client, self.lang = db, user, deps, client, lang
+        self.stale = ""                  # said first when Gmail could not be reached
 
     def _scope(self, conn):
         return store.scope(conn, self.user["id"], work_name=self.deps.settings.work_space_name)
@@ -123,9 +125,12 @@ class Mail:
     # ---- reading
 
     def _newest(self) -> list[dict]:
-        mail.refresh(self.db, self.user, self.deps)       # only when the last look is more than 15 minutes ago
+        mail.refresh(self.db, self.user, self.deps, every=FRESH)
         with self.db() as conn, self._scope(conn) as d:
-            if not mail.mailboxes(d):
+            boxes = mail.mailboxes(d)
+            old = [b for b in boxes if b["problem"]]
+            self.stale = f"{old[0]['problem']} So this may not be the newest. " if old else ""
+            if not boxes:
                 raise ServiceError(404, "Your Gmail isn't connected yet. You can do that on the Mail page, under your Desk.")
             return mail.newest(d)
 
@@ -147,15 +152,15 @@ class Mail:
             with self.db() as conn, self._scope(conn) as d:
                 known = {a for _, a in letters.people(d, who)} | {_address(who)}
             rows = [m for m in rows if m["from_email"].lower() in known]
-            return self._read(show, rows[:LISTED], 0) if rows else self._said(f"There's nothing from {who} in the last two weeks.")
+            return self._read(show, rows[:LISTED], 0) if rows else self._said(f"{self.stale}There's nothing from {who} in the last two weeks.")
         new = [m for m in rows if m["unread"]]
         rows, count = (new or rows)[:LISTED], len(new)
         self._keep(rows, None)
         if not rows:
-            return self._said("Your inbox is quiet: nothing in the last two weeks.")
+            return self._said(self.stale + "Your inbox is quiet: nothing in the last two weeks.")
         show({"screen": screens.mails(rows, self._when)})
         said = " ".join(f"{i}: {m['from_name'] or m['from_email'] or 'unknown sender'}, {(m['subject'] or 'no subject').rstrip('.')}." for i, m in enumerate(rows, 1))
-        return self._said((f"You have {count} unread mail{'s' * (count != 1)}. " + (f"The newest {len(rows)}. " if count > len(rows) else "") if count else "Nothing unread. The latest ones. ") + f"{said} Which one shall I read?",
+        return self._said(self.stale + (f"You have {count} unread mail{'s' * (count != 1)}. " + (f"The newest {len(rows)}. " if count > len(rows) else "") if count else "Nothing unread. The latest ones. ") + f"{said} Which one shall I read?",
                           "I told you which mails came in.")
 
     def _said(self, say: str, kept: str = "", theirs: str = "") -> dict:
