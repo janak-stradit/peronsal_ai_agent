@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from personal_ai.config import load_settings
 from personal_ai.db import connect, execute, query, query_one
-from stradit import cli, settings as st, store
+from stradit import cli, day, settings as st, store
 from stradit.store import Refused
 from stradit.web import create_app
 
@@ -215,6 +215,109 @@ class Pages(Base):
         for _ in range(5):
             self.assertIn("match", self.send(c, "/login", email="guess@stradit.example", password="nope").text)
         self.assertIn("Too many", self.send(c, "/login", email="guess@stradit.example", password="nope").text)
+
+    def test_from_the_brief_to_a_reply(self):
+        ceo, chief = self.client("ceo@stradit.example"), self.client("chief@stradit.example")
+        self.assertIn("Contract for phase two", ceo.get("/brief").text)
+        self.assertEqual([chief.get(u).status_code for u in ("/brief", "/inbox")], [403, 403])
+        url = re.search(r'href="(/mail/[0-9a-f-]+)"[^>]*><b>Interview', ceo.get("/inbox").text).group(1)
+        self.assertEqual(chief.get(url).status_code, 404)
+        form = ceo.get(url + "?reply=yes").text
+        self.assertIn("Hello Neha,", form)
+        self.assertIn("neha@press.example", self.send(ceo, url + "/reply", title="Re: Interview", body="Yes, gladly.", private="on").text)
+        self.assertIn("Private: only you can see it", ceo.get(re.search(r'href="(/action/[0-9a-f-]+)"', ceo.get(url).text).group(1)).text)
+        self.assertIn("Reply waits for a yes", ceo.get("/inbox").text)
+        self.assertIn("left your inbox", self.send(ceo, url + "/done").text)
+        self.send(ceo, "/rules", kinds="meeting", inbox="on")
+        self.assertIn("Inbox of Asha Sample", chief.get("/inbox").text)
+        self.assertNotIn("Dinner", chief.get("/inbox").text + chief.get("/brief").text)
+
+
+class TheDay(Base):
+    def setUp(self):
+        super().setUp()
+        self.source, self.tz = day.Practice(), "Asia/Kolkata"
+        self.noon = store.now().astimezone(day.zone(self.tz)).replace(hour=10, minute=0, second=0, microsecond=0)
+        self.source.fresh(self.conn, self.ceo, self.noon, self.tz)
+
+    def piles(self, me=None):
+        return day.inbox(self.conn, me or self.ceo, self.ceo, self.noon)
+
+    def find(self, word, me=None):
+        return next((m for p in self.piles(me).values() for m in p if word in m["subject"]), None)
+
+    def test_sorting_and_why(self):
+        got = {p: {m["subject"].split()[0] for m in rows} for p, rows in self.piles().items()}
+        self.assertEqual(got, {"you": {"Contract", "Interview", "Discount", "Dinner"}, "team": {"Invoice", "Application"}, "read": {"Notes", "Ten"}})
+        self.assertEqual(self.piles()["you"][0]["subject"], "Contract for phase two")      # waiting longest
+        for sender, subject, body, want in (("a@b.co", "Invoice", "Please approve this payment", "you"), ("noreply@b.co", "Urgent: sign in", "x", "read"), ("a@b.co", "Designs", "Here they are.", "read"),
+                                            ("a@b.co", "", "", "read"), ("a@b.co", "Lunch", "Are you free?", "you"), ("a@b.co", "Pricing", "Your quote please", "team")):
+            self.assertEqual(day.sort({"from_email": sender, "subject": subject, "body": body}, "stradit.example")[0], want, subject)
+
+    def test_the_chief_sees_it_only_when_shared_and_never_what_is_private(self):
+        self.refused(403, day.owner, self.conn, self.chief)
+        with store.scope(self.conn, self.chief):
+            self.assertEqual([query(self.conn, f"SELECT 1 FROM {t}") for t in ("mails", "meetings")], [[], []])     # no filter at all
+        store.set_rules(self.conn, self.ceo, chief_kinds=[], chief_inbox=True)
+        self.assertEqual(day.owner(self.conn, self.chief)["id"], self.ceo["id"])
+        seen = {m["subject"] for p in self.piles(self.chief).values() for m in p}
+        self.assertEqual(len(seen), len(day.MAILS) - 1)
+        self.assertNotIn("Dinner on Sunday", seen)
+        self.assertNotIn("Dinner", str(day.brief(self.conn, self.chief, self.noon, self.tz)))
+        m = self.find("Contract")
+        answer = day.reply(self.conn, self.chief, m["id"], title="Re: Contract", body="Yes")
+        day.set_private(self.conn, self.ceo, m["id"], True)
+        self.refused(404, day.mail, self.conn, self.chief, m["id"])
+        self.assertTrue(store.action(self.conn, self.ceo, answer)["private"])      # the answer goes with it
+        other = self.find("Interview")
+        self.refused(403, day.set_private, self.conn, self.chief, other["id"], True)
+        self.refused(403, day.owner, self.conn, self.leader)
+        self.refused(403, day.mail, self.conn, self.leader, other["id"])
+        with store.scope(self.conn, self.leader):
+            self.assertEqual(query(self.conn, "SELECT 1 FROM mails"), [])
+
+    def test_a_reply_waits_for_a_yes_then_the_mail_is_done(self):
+        m = self.find("Dinner")
+        a = day.reply(self.conn, self.ceo, m["id"], title="Re: Dinner", body="I'll be there")
+        got = store.action(self.conn, self.ceo, a)
+        self.assertEqual((got["to_whom"], got["private"], got["status"]), ("anita@family.example", True, "waiting"))
+        self.refused(404, store.action, self.conn, self.chief, a)
+        self.assertEqual(self.find("Dinner")["reply"], "waiting")
+        outer = self
+
+        class Tx:
+            def __enter__(self): return outer.conn
+            def __exit__(self, *e): return False
+        store.approve(self.conn, self.ceo, a, got["content_key"])
+        store.carry_out(Tx, self.ceo, a, lambda x: "ok")
+        self.assertIsNone(self.find("Dinner"))
+        day.finish(self.conn, self.ceo, m["id"], False)
+        self.assertTrue(self.find("Dinner"))
+
+    def test_a_reply_by_the_chief_needs_the_ceo(self):
+        store.set_rules(self.conn, self.ceo, chief_kinds=["meeting"], chief_inbox=True)
+        a = day.reply(self.conn, self.chief, self.find("Interview")["id"], title="Re: Interview", body="Gladly")
+        self.refused(403, store.approve, self.conn, self.chief, a, store.action(self.conn, self.chief, a)["content_key"])
+        self.assertFalse(store.action(self.conn, self.ceo, a)["private"])
+
+    def test_the_brief(self):
+        b = day.brief(self.conn, self.ceo, self.noon, self.tz)
+        self.assertEqual((b["hello"], len(b["meetings"]), b["more"]), ("Good morning, Asha.", 4, 0))
+        self.assertTrue(b["line"].startswith("Three meetings left today, four mails need you, and "), b["line"])
+        self.assertEqual([bool(g.get("clash")) for g in b["meetings"]], [False, False, False, True])
+        self.assertEqual(b["meetings"][1]["about"][0]["subject"], "Contract for phase two")
+        self.assertIn("At 11:00: Client review, with Vikram Rao.", b["aloud"])
+        later = self.noon + timedelta(days=3)
+        self.source.fresh(self.conn, self.ceo, later, self.tz)     # practice data moves along with the days
+        self.assertEqual(len(day.brief(self.conn, self.ceo, later, self.tz)["meetings"]), 4)
+        self.source.fresh(self.conn, {**self.chief, "email": "real@stradit.com"}, later, self.tz)
+        self.assertEqual(query(self.conn, "SELECT 1 FROM mails WHERE owner = %s", (self.chief["id"],)), [])      # real people get no made-up mail
+
+    def test_moving(self):
+        m = self.find("Notes")
+        day.move(self.conn, self.ceo, m["id"], "you")
+        self.assertEqual((self.find("Notes")["pile"], self.find("Notes")["why"]), ("you", "You moved it here"))
+        self.refused(400, day.move, self.conn, self.ceo, m["id"], "bin")
 
 
 class Apart(unittest.TestCase):

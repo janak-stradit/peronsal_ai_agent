@@ -5,7 +5,7 @@
 {% macro token() %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endmacro %}
 <p class="practice">Practice version: sample data, and nothing is really sent.</p>
 {% if me %}<header><a class="brand" href="/">StradIT <span>Chief of Staff</span></a>
-<nav aria-label="Main"><a href="/">Approvals</a><a href="/new">Prepare</a>{% if me.role == 'ceo' %}<a href="/people">People</a>{% endif %}{% if me.role != 'leader' %}<a href="/activity">Activity</a>{% endif %}</nav>
+<nav aria-label="Main">{% if me.role == 'ceo' or (me.role == 'chief' and rules and rules.chief_inbox) %}<a href="/brief">Brief</a><a href="/inbox">Inbox</a>{% endif %}<a href="/">Approvals</a><a href="/new">Prepare</a>{% if me.role == 'ceo' %}<a href="/people">People</a>{% endif %}{% if me.role != 'leader' %}<a href="/activity">Activity</a>{% endif %}</nav>
 <form method="post" action="/logout">{{ token() }}<span>{{ me.name }}, {{ ROLES[me.role] }}</span><button class="plain">Sign out</button></form></header>{% endif %}
-<main>{% if done %}<p class="done" role="status">{{ done }}</p>{% endif %}{% block main %}{% endblock %}</main>
+<main>{% if done %}<p class="done" role="status">{{ done }}</p>{% endif %}{% block main %}{% endblock %}</main>{% block last %}{% endblock %}
 </body></html>

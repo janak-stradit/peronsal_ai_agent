@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block title %}Inbox{% endblock %}{% block main %}
+<h1>{{ 'Inbox' if me.role == 'ceo' else 'Inbox of ' ~ whose.name }}</h1><p>I sort mail by simple rules and tell you why. Open one to move it.</p>
+{% for key, name in PILES.items() %}<h2>{{ name if key != 'you' or me.role == 'ceo' else 'Needs an answer' }} <span class="n">{{ piles[key]|length }}</span></h2>
+{% if piles[key] %}<ul class="list">{% for m in piles[key] %}<li><a href="/mail/{{ m.id }}"{% if m.unread %} class="new"{% endif %}><b>{{ m.subject }}</b><span>{{ m.from_name or m.from_email }}, {{ m.received_at|ago }}</span><small>{{ m.why }}{% if m.private %}. Private{% endif %}</small></a>
+{% if m.reply %}<em class="st-{{ m.reply }}">{{ {'waiting':'Reply waits for a yes','failed':'Reply did not go out','sending':'Check if the reply went out','approved':'Reply approved'}[m.reply] or 'Answered' }}</em>{% elif m.slow %}<em class="st-failed">Waiting {{ m.days }} days</em>{% endif %}</li>{% endfor %}</ul>{% else %}<p>Nothing here.</p>{% endif %}{% endfor %}{% endblock %}

@@ -146,14 +146,14 @@ def new_link(conn, me: dict, person_id) -> str:
 
 
 def rules(conn) -> dict:
-    return query_one(conn, "SELECT stopped, chief_kinds FROM rules")
+    return query_one(conn, "SELECT stopped, chief_kinds, chief_inbox FROM rules")
 
 
-def set_rules(conn, me: dict, *, chief_kinds: list[str]) -> None:
+def set_rules(conn, me: dict, *, chief_kinds: list[str], chief_inbox: bool = False) -> None:
     only_ceo(me)
     kinds = [k for k in KINDS if k in chief_kinds]
-    execute(conn, "UPDATE rules SET chief_kinds = %s", (kinds,))
-    log(conn, me, "The Chief of Staff may approve: " + (", ".join(KINDS[k].lower() for k in kinds) or "nothing"))
+    execute(conn, "UPDATE rules SET chief_kinds = %s, chief_inbox = %s", (kinds, chief_inbox))
+    log(conn, me, "The Chief of Staff may approve: " + (", ".join(KINDS[k].lower() for k in kinds) or "nothing") + f"; sees the CEO's inbox and brief: {'yes' if chief_inbox else 'no'}")
 
 
 def set_stopped(conn, me: dict, stopped: bool) -> None:
@@ -216,13 +216,13 @@ def _once(conn, key: str, but=None) -> None:
         raise Refused(409, "This exact one is already on the list.")
 
 
-def prepare(conn, me: dict, *, kind: str, to_whom: str, title: str, body: str, happens_at: str = "", private: bool = False) -> str:
+def prepare(conn, me: dict, *, kind: str, to_whom: str, title: str, body: str, happens_at: str = "", private: bool = False, mail_id=None) -> str:
     f = _when(_fields(kind, to_whom, "", title, body), happens_at)
     _once(conn, f["content_key"])
     with scope(conn, me):
-        new = query_one(conn, """INSERT INTO actions (kind, to_whom, happens_at, title, body, private, prepared_by, content_key)
-                                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
-                        (f["kind"], f["to_whom"], f["happens_at"], f["title"], f["body"], private, me["id"], f["content_key"]))["id"]
+        new = query_one(conn, """INSERT INTO actions (kind, to_whom, happens_at, title, body, private, prepared_by, content_key, mail_id)
+                                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                        (f["kind"], f["to_whom"], f["happens_at"], f["title"], f["body"], private, me["id"], f["content_key"], mail_id))["id"]
     log(conn, me, f"Prepared: {KINDS[kind].lower()}", new)
     return str(new)
 
@@ -308,6 +308,8 @@ def carry_out(tx, me: dict, action_id, sender) -> None:
     with tx() as conn:
         with scope(conn, me):
             execute(conn, "UPDATE actions SET status = %s, note = %s WHERE id = %s AND status = 'sending'", (status, note, a["id"]))
+            if status == "done" and a["mail_id"]:
+                execute(conn, "UPDATE mails SET done_at = now(), unread = false WHERE id = %s", (a["mail_id"],))
         log(conn, "Assistant", f"{'Carried out' if status == 'done' else 'Could not carry out'}: {KINDS[a['kind']].lower()}", a["id"])
 
 

@@ -18,6 +18,7 @@ class Settings:
     port: int = 8100
     base_url: str = "http://127.0.0.1:8100"
     session_hours: int = 12
+    timezone: str = "Asia/Kolkata"   # the company's
     cookie_secure: bool = False      # True behind HTTPS
 
 

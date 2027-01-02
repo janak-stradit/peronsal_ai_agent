@@ -1,8 +1,8 @@
 {% extends "base.html" %}{% block title %}{{ a.title }}{% endblock %}{% block main %}
-<article><p class="kind">{{ KINDS[a.kind] }}{% if a.private %} · Private: only the CEO and {{ a.by_name }} can see it{% endif %}</p><h1>{{ a.title }}</h1>
+<article><p class="kind">{{ KINDS[a.kind] }}{% if a.private %} · Private: only {% if a.prepared_by == me.id and me.role == 'ceo' %}you{% else %}the CEO and {{ a.by_name }}{% endif %} can see it{% endif %}</p><h1>{{ a.title }}</h1>
 <dl><dt>{{ 'Goes on' if a.kind == 'post' else 'To' }}</dt><dd>{{ a.to_whom }}</dd>{% if a.happens_at %}<dt>When</dt><dd>{{ a.happens_at|when }}</dd>{% endif %}<dt>Prepared by</dt><dd>{{ a.by_name }}</dd>{% if a.yes_name %}<dt>Approved by</dt><dd>{{ a.yes_name }}, {{ a.approved_at|at }}</dd>{% endif %}</dl>
 <div class="body">{{ a.body }}</div>
-{% if a.note %}<p class="note">{{ a.note }}</p>{% endif %}{% if a.status == 'sending' %}<p class="problem">I can't tell if this went out. Check before you prepare it again.</p>{% endif %}</article>
+{% if a.mail_id and me.role != 'leader' %}<p><a href="/mail/{{ a.mail_id }}">See the mail this answers</a></p>{% endif %}{% if a.note %}<p class="note">{{ a.note }}</p>{% endif %}{% if a.status == 'sending' %}<p class="problem">I can't tell if this went out. Check before you prepare it again.</p>{% endif %}</article>
 {% if a.status in ('waiting', 'failed', 'approved') %}
 {% if may and a.status != 'approved' and not rules.stopped %}<form method="post" action="/action/{{ a.id }}/approve" class="yes"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="seen" value="{{ a.content_key }}"><button>{{ {'email':'Approve and send','meeting':'Approve and invite','post':'Approve and publish'}[a.kind] }}</button></form>{% elif rules.stopped %}<p class="problem">Everything is stopped, so this can't be approved now.</p>{% elif not may %}<p>This one needs the {{ 'CEO' if me.role != 'leader' or a.private or a.kind not in rules.chief_kinds else 'CEO or Chief of Staff' }}'s yes.</p>{% endif %}
 <div class="more">{% if a.status != 'approved' %}<a class="button quiet" href="/action/{{ a.id }}/edit">Change it</a>{% endif %}
