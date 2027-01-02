@@ -21,7 +21,7 @@
     try { return new Intl.DateTimeFormat(lang, { weekday: 'short' }).format(d); } catch (e) { return d.toDateString().slice(0, 3); }
   }
 
-  function toSwiggy(link) { var a = el('a', 'Open in Swiggy', 'btn-line'); a.href = link; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; }
+  function toApp(s) { var a = el('a', (s.searched ? 'Open in ' : 'Open ') + s.app, 'btn-line'); a.href = s.link; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; }
   var DRAW = {
     weather: function (s) {
       var top = el('div', null, 'wx-now'), words = el('div'), days = el('ul', null, 'wx-days');
@@ -45,14 +45,14 @@
       });
       box.append(el('h2', s.title), list);
     },
-    swiggy: function (s) {   // they order and pay on Swiggy's own site
-      box.append(el('h2', s.title), el('p', 'You choose, order and pay on Swiggy. Check the address there first.', 'st-at'), toSwiggy(s.link));
+    open: function (s) {   // they order and pay in that app
+      box.append(el('h2', s.title), el('p', (s.searched ? '' : 'Search for it there. ') + 'You choose, order and pay in ' + s.app + '. Check the address there first.', 'st-at'), toApp(s));
     },
     food: function (s) {   // what can be ordered. The names come from outside: only ever shown as text
       box.append(el('h2', s.title)); if (s.practice) box.append(el('p', 'Practice: made-up food, and nothing is really ordered.', 'st-at'));
       var list = el('ul', null, 'nw');
       s.items.forEach(function (d) { var li = el('li'), b = button('', 'nw-ask', function () { on.ask('Order number ' + d.number, d.name); }); b.append(el('b', d.number + '. ' + d.name), el('span', '\u20b9' + d.price + ', ' + d.place)); li.append(b, el('small', (d.veg ? 'Veg' : 'Not veg') + (d.rating ? '. Rated ' + d.rating : ''))); list.append(li); });
-      box.append(list, el('p', 'For real food:', 'st-at'), toSwiggy(s.link));
+      box.append(list, el('p', 'For real food:', 'st-at'), toApp(s.real));
     },
     mail: function (s) {   // the list, or one mail. Written by strangers: only ever shown as text
       box.append(el('h2', s.title));
@@ -355,7 +355,7 @@
   }
   function about() {
     if (!now) return '';
-    if (now.kind === 'swiggy') return 'A button that opens Swiggy, for ' + now.title + '. Nothing is ordered.';
+    if (now.kind === 'open') return 'A button that opens ' + now.app + ', for ' + now.title + '. Nothing is ordered.';
     if (now.kind === 'food') return 'Food they can order: ' + now.items.map(function (d) { return 'number ' + d.number + ' ' + d.name; }).join(', ') + '.';
     if (now.kind === 'mail') return 'A card with their mail. You can\'t see what is on it.';   // goes to the model
     if (now.kind === 'weather') return 'The weather in ' + now.title + '.';

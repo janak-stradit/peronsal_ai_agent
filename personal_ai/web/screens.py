@@ -11,7 +11,7 @@ import random
 import re
 from urllib.parse import quote_plus
 
-from . import helpers
+from . import helpers, shops
 
 MOODS = ("glad", "surprised", "sleepy", "thinking")
 MOST_ROWS, MOST_STEPS, MOST_NEWS, MOST_DAYS, LONGEST_NOTE = 6, 12, 3, 4, 500
@@ -195,16 +195,8 @@ def train(found: dict) -> dict:
     return {"kind": "train", "title": f"{found['number']} {found['name']}"[:120], "days": found["days"], "stops": found["stops"]}
 
 
-def _swiggy(dish: str) -> str:
-    return "https://www.swiggy.com/search?query=" + quote_plus(dish)
-
-
-def swiggy(dish: str) -> dict:
-    return {"kind": "swiggy", "title": dish[:1].upper() + dish[1:], "link": _swiggy(dish)}
-
-
 def food(wanted: str, rows: list[dict], practice: bool) -> dict:
-    return {"kind": "food", "title": wanted[:1].upper() + wanted[1:], "practice": practice, "link": _swiggy(wanted), "items": [{k: d[k] for k in ("number", "name", "place", "price", "veg", "rating")} for d in rows]}
+    return {"kind": "food", "title": wanted[:1].upper() + wanted[1:], "practice": practice, "real": shops.button("Swiggy", wanted), "items": [{k: d[k] for k in ("number", "name", "place", "price", "veg", "rating")} for d in rows]}
 
 
 def mails(rows: list[dict], when) -> dict:

@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urlparse
 from personal_ai.db import execute, query, query_one
 from personal_ai.desk import mail
 from personal_ai.sections import ops
-from personal_ai.web import connections, foodtalk, swiggy
+from personal_ai.web import connections, foodtalk, shops, swiggy
 from personal_ai.web.services import ServiceError
 from tests.test_talk import Script, TalkBase, use
 
@@ -169,16 +169,37 @@ class Ordering(Base):
         execute(self.conn, "INSERT INTO core.orders (user_id, app, practice, status, details, seen_key) VALUES (%s, 'swiggy', true, 'placed', 'broken', 'x')", (self.user["id"],))
         self.assertIn("An older order", self.client.get(P).text)
 
-    def test_the_button_to_the_real_swiggy(self):
+    def test_buttons_that_open_an_app(self):
         found, _, _ = self.dosa()
-        self.assertEqual(found["screen"]["link"], "https://www.swiggy.com/search?query=paneer+dosa")
-        self.post(P + "/swiggy/delete", {})                    # it needs no connection
-        script = self.ai(("open_swiggy", {"dish": "dal & rice?x=1"}), "Press the button.")
+        self.assertEqual(found["screen"]["real"]["link"], "https://www.swiggy.com/search?query=paneer+dosa")
+        self.post(P + "/swiggy/delete", {})                    # they need no connection
+        script = self.ai(("open_app", {"app": "Swiggy", "item": "dal & rice?x=1"}), "Press the button.")
         r = self.say("get me real dal and rice")
-        self.assertEqual((r["screen"]["kind"], r["screen"]["link"]), ("swiggy", "https://www.swiggy.com/search?query=dal+%26+rice%3Fx%3D1"))
+        self.assertEqual((r["screen"]["kind"], r["screen"]["app"], r["screen"]["link"]), ("open", "Swiggy", "https://www.swiggy.com/search?query=dal+%26+rice%3Fx%3D1"))
         names = [x["name"] for x in script.talks[0]["tools"]]
-        self.assertIn("open_swiggy", names)
+        self.assertIn("open_app", names)
         self.assertNotIn("order_food", names)
+        self.assertIn("Apps I can open", self.client.get(P).text)
+
+    def test_which_shop_and_country(self):
+        def go(app, item="milk", country="", zone="Asia/Kolkata"):
+            shown = []
+            told = shops.open_app(shown.append, {"timezone": zone}, app, item, country)
+            return shown[0]["screen"]["link"], told
+        self.assertEqual(go("Amazon")[0], "https://www.amazon.in/s?k=milk")
+        self.assertEqual(go("Amazon", zone="Europe/London")[0], "https://www.amazon.co.uk/s?k=milk")
+        self.assertEqual(go("Amazon", country="Canada")[0], "https://www.amazon.ca/s?k=milk")
+        self.assertRaisesRegex(Exception, "Which country", go, "Amazon", zone="Asia/Tokyo")
+        link, told = go("Zomato", "pizza")
+        self.assertEqual(link, "https://www.zomato.com/")
+        self.assertIn("have to search", told)
+        self.assertIn("button Open Zomato is", told)
+        self.assertIn("works in United States, Canada", go("Instacart")[1])
+        self.assertNotIn("elsewhere", go("Instacart", zone="America/Toronto")[1])
+        for app, item in (("evil.example", "milk"), ("Swiggy", "  ")):
+            self.assertRaises(Exception, go, app, item)
+        for app in shops.SHOPS:
+            self.assertRegex(go(app, "a/../b#c\n")[0], r"^https://(www\.)?[a-z]+\.(com|in)/[a-zA-Z0-9/?=.%+]*$")
 
     def test_a_tap_needs_no_ai(self):
         self.dosa()

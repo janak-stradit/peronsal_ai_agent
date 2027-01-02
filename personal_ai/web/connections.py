@@ -26,7 +26,7 @@ from fastapi.responses import HTMLResponse
 from ..db import execute, query, query_one
 from ..desk import google, mail, outlook, store
 from . import accounts as acc
-from . import swiggy
+from . import shops, swiggy
 from .runtime import client, tx
 from .services import ServiceError
 
@@ -34,7 +34,7 @@ PAGE, BACK, ALLOW, COOKIE = "/desk/connections", "/desk/connections/back", "/des
 MINUTES, CODE_SECONDS = 10, 120
 LIMITS = (200, 300, 500, 750, 1000)
 # What people ask for, and how it stands. Checked on 2 January 2027
-LATER = (("Instacart (US, Canada)", "Has an official way in. I still have to check who may join."), ("Zomato", "Doesn't let other apps connect yet."),
+LATER = (("Instacart (US, Canada)", "Can make a shopping list from a talk. It needs a key from Instacart, and their approval of a short video."), ("Zomato", "Doesn't let other apps connect yet."),
          ("DoorDash (US)", "Only for partners it picks."), ("Amazon", "Blocks assistants, except for partners it picks."), ("Uber Eats", "No official way found."), ("Deliveroo, Just Eat, Talabat", "No official way found."))
 
 
@@ -135,7 +135,7 @@ def register(app: FastAPI, h: SimpleNamespace) -> None:
             food = mine(conn, user["id"])
             orders = query(conn, "SELECT id, status, practice, details, created_at FROM core.orders WHERE user_id = %s AND status NOT IN ('waiting', 'dropped') ORDER BY created_at DESC LIMIT 10", (user["id"],))
         orders = [{**o, "what": unseal(settings, user["id"], o.pop("details"))} for o in orders]
-        return h.render(request, "connections.html", code, user=user, food=food, orders=orders, boxes=boxes, google_has=google_has, ready=ready(settings), limits=LIMITS, later=LATER, outlook_ready=outlook.ready(settings), outlook_back=outlook.back_url(settings), **more)
+        return h.render(request, "connections.html", code, user=user, food=food, orders=orders, boxes=boxes, google_has=google_has, ready=ready(settings), limits=LIMITS, later=LATER, shops=shops.SHOPS, outlook_ready=outlook.ready(settings), outlook_back=outlook.back_url(settings), **more)
 
     def done(request: Request, action: str, work, msg: str):
         with tx(request) as conn:

@@ -9,6 +9,7 @@ Providers
 """
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -67,6 +68,14 @@ class CallResult:
     @property
     def cost_usd(self) -> float:
         return round(sum(r.cost_usd for r in self.records), 6)
+
+
+def load_early() -> None:
+    """Loading the AI library can take ten seconds or more on a busy computer. Do it at the start, in the background, and not while the first person waits for an answer."""
+    def work():
+        import anthropic  # noqa: F401
+        anthropic.Anthropic     # its parts load when they are first used
+    threading.Thread(target=work, name="load-ai", daemon=True).start()
 
 
 def make_client(settings: Settings):

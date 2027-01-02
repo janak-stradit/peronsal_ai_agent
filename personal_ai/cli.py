@@ -130,6 +130,8 @@ def cmd_web(args, settings, conn) -> int:
     import uvicorn
     conn.close()
     print(f"Personal AI on http://{args.host}:{args.port}  (API docs: /docs)")
+    from .llm import load_early
+    load_early()
     uvicorn.run("personal_ai.web.app:app", host=args.host, port=args.port, reload=args.reload,
                 proxy_headers=False)
     return 0
