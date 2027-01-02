@@ -1,4 +1,4 @@
-"""The person's Gmail inbox, read only: who wrote, what about and when. The text of a mail is never asked for or stored.
+"""The person's Gmail inbox, read only: who wrote, what about and when. Nothing else is stored; letters.py opens one when asked.
 
 It connects with a Google app password, always to Gmail's own server, and opens the inbox read-only, so nothing is marked as
 read, moved or sent. The password is kept encrypted; the key (MAIL_KEY) is in the settings, not in the database or its

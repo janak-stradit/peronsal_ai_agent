@@ -86,7 +86,7 @@ MESSAGES = {
     "talks_off": "I've stopped keeping our talks. The ones below stay until you delete them.",
     "talk_deleted": "Deleted.",
     "talks_deleted": "All your past talks are deleted.",
-    "mail_connected": "Connected. I can read it, never change it.",
+    "mail_connected": "Connected. I change nothing in it, and send only what you say yes to.",
     "mail_disconnected": "Disconnected. I deleted the password and the list.",
     "helper_named": "Got it. That's my name now.",
     "clothes_chosen": "Thank you. I'll wear what you picked.",

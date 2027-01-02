@@ -195,6 +195,15 @@ def train(found: dict) -> dict:
     return {"kind": "train", "title": f"{found['number']} {found['name']}"[:120], "days": found["days"], "stops": found["stops"]}
 
 
+def mails(rows: list[dict], when) -> dict:
+    return {"kind": "mail", "title": "Your mail", "items": [{"who": m["from_name"] or m["from_email"] or "Unknown sender", "about": m["subject"] or "No subject",
+                                                             "when": when(m), "unread": m["unread"]} for m in rows]}
+
+
+def letter(m: dict, when: str, text: str) -> dict:
+    return {"kind": "mail", "title": m["subject"] or "No subject", "who": m["from_name"] or "", "email": m["from_email"], "when": when, "text": text[:6000], "link": m["link"]}
+
+
 def movies(wanted: str, found: list[dict], region: str) -> dict | None:
     return {"kind": "movies", "title": _short(wanted, 80) or "In cinemas now", "region": region, "items": [
         {k: m.get(k) for k in ("title", "year", "kind", "rating", "about", "where", "buy")} for m in found[:4]]} if found else None

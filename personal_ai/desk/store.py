@@ -286,17 +286,22 @@ def approve(d: Desk, message_id, seen_key: str) -> None:
     _learn_from_edits(d, old["space_id"])
 
 
-def finish_message(d: Desk, message_id, status: str) -> None:
+def finish_message(d: Desk, message_id, status: str, touch: bool = True) -> None:
     """The person sent it from their own mail ("sent"), or doesn't want it ("rejected")."""
     sql = {"sent": "status = 'sent', sent_at = now() WHERE id = %s AND status = 'approved' AND expires_at >= now()",
            "rejected": "status = 'rejected' WHERE id = %s AND status IN ('waiting', 'approved')"}[status]
     if not query_one(d.conn, f"UPDATE desk.messages SET {sql} RETURNING id", (_id(message_id),)):
         raise ServiceError(409, "Approve the message first." if status == "sent" else "That message is already finished.")
-    if status == "sent":  # writing to someone counts as contact
-        execute(d.conn, """INSERT INTO desk.touches (space_id, contact_id, on_day, note)
-                           SELECT c.space_id, c.id, current_date, 'You wrote: ' || m.subject FROM desk.messages m
-                           JOIN desk.contacts c ON c.space_id = m.space_id AND lower(c.email) = lower(m.recipient) WHERE m.id = %s""",
-                (_id(message_id),))
+    if status == "sent" and touch:
+        wrote_to(d, message_id)
+
+
+def wrote_to(d: Desk, message_id) -> None:
+    """Writing to someone counts as contact."""
+    execute(d.conn, """INSERT INTO desk.touches (space_id, contact_id, on_day, note)
+                       SELECT c.space_id, c.id, current_date, 'You wrote: ' || m.subject FROM desk.messages m
+                       JOIN desk.contacts c ON c.space_id = m.space_id AND lower(c.email) = lower(m.recipient) WHERE m.id = %s""",
+            (_id(message_id),))
 
 
 def _learn_from_edits(d: Desk, space_id) -> None:

@@ -44,6 +44,16 @@
       });
       box.append(el('h2', s.title), list);
     },
+    mail: function (s) {   // the list, or one mail. Written by strangers: only ever shown as text
+      box.append(el('h2', s.title));
+      if (s.items) {
+        var list = el('ul', null, 'nw');
+        s.items.forEach(function (m, i) { var li = el('li'), b = button('', 'nw-ask', function () { on.ask('Read mail number ' + (i + 1), m.about); }); b.append(el('b', (i + 1) + '. ' + m.who + (m.unread ? ' (new)' : '')), el('span', m.about)); li.append(b, el('small', m.when)); list.append(li); });
+        box.append(list); return;
+      }
+      box.append(el('p', (s.who ? s.who + ', ' : '') + s.email + '. ' + s.when, 'st-at'), el('p', s.text || "I can't show the text of this one.", 'ml-text'));
+      var a = el('a', 'Open in Gmail', 'btn-line'); a.href = s.link; a.target = '_blank'; a.rel = 'noopener noreferrer'; box.append(a);
+    },
     compare: function (s) {
       var t = el('table'), head = el('tr'), rows = el('tbody'), top = el('thead');
       head.append(el('td')); s.names.forEach(function (n) { var h = el('th', n); h.scope = 'col'; head.append(h); }); top.append(head);
@@ -335,6 +345,7 @@
   }
   function about() {
     if (!now) return '';
+    if (now.kind === 'mail') return 'A card with their mail. You can\'t see what is on it.';   // goes to the model
     if (now.kind === 'weather') return 'The weather in ' + now.title + '.';
     if (now.kind === 'news') return 'News about ' + now.title + ': ' + now.items.map(function (n, i) { return (i + 1) + '. ' + n.title; }).join(' ');
     if (now.kind === 'compare') return 'A comparison, ' + now.title + ': ' + now.names.join(', ') + '. ' + now.rows.map(function (r) { return r.join(' | '); }).join('; ');

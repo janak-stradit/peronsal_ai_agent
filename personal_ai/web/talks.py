@@ -53,7 +53,7 @@ def begin(conn, user: dict, form: dict, text: str, lang: str) -> tuple[str, int]
 def finish(conn, kept: tuple[str, int], out: dict) -> None:
     """The answer. Nothing happens when the question was replaced or deleted meanwhile."""
     execute(conn, "UPDATE core.talk_turns SET answered = %s, private = %s WHERE talk_id = %s AND n = %s",
-            (out.get("say") or "", bool(out.get("private")), *kept))
+            (out.get("kept") or out.get("say") or "", bool(out.get("private")), *kept))
 
 
 def get(conn, user_id, talk_id) -> dict:
