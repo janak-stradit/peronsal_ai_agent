@@ -101,7 +101,7 @@ def save(d: Desk, settings, got: dict) -> str:
     execute(d.conn, "DELETE FROM desk.mailboxes WHERE google_id = %s AND NOT %s", (g, got["mail"]))
     if got["mail"]:           # takes over from an app password for the same inbox, which is then deleted
         execute(d.conn, """INSERT INTO desk.mailboxes (space_id, email, secret, google_id) VALUES (%s, %s, '', %s)
-                           ON CONFLICT (space_id, email) DO UPDATE SET secret = '', google_id = EXCLUDED.google_id, refused = false, tried_at = NULL, problem = ''""",
+                           ON CONFLICT (space_id, email) DO UPDATE SET secret = '', kind = 'gmail', google_id = EXCLUDED.google_id, refused = false, tried_at = NULL, problem = ''""",
                 (space, got["email"], g))
     if got["calendar"]:
         execute(d.conn, """INSERT INTO desk.calendars (space_id, name, link, google_id) VALUES (%s, %s, %s, %s)

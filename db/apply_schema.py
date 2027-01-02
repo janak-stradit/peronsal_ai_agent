@@ -65,6 +65,8 @@ try:
     print("desk schema, part four applied (mail)")
     run_script(conn, "schema_desk_google.sql")
     print("desk schema, part five applied (Google)")
+    run_script(conn, "schema_desk_outlook.sql")
+    print("desk schema, part six applied (Outlook)")
     run_script(conn, "schema_helper.sql")
     print("helper schema applied (the assistant's name)")
     run_script(conn, "schema_clothes.sql")
@@ -73,6 +75,8 @@ try:
     print("learning schema applied (how people like to talk, and what is missing)")
     run_script(conn, "schema_talks.sql")
     print("talks schema applied (past talks, for people who keep them)")
+    run_script(conn, "schema_connections.sql")
+    print("connections schema applied (connected apps and orders)")
     for extra, label in [("schema_triggers.sql", "updated_at triggers (PL/pgSQL)"),
                          ("schema_vector.sql", "pgvector embeddings")]:
         try:

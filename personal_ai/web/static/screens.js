@@ -44,6 +44,12 @@
       });
       box.append(el('h2', s.title), list);
     },
+    food: function (s) {   // what can be ordered. The names come from outside: only ever shown as text
+      box.append(el('h2', s.title)); if (s.practice) box.append(el('p', 'Practice: made-up food, and nothing is really ordered.', 'st-at'));
+      var list = el('ul', null, 'nw');
+      s.items.forEach(function (d) { var li = el('li'), b = button('', 'nw-ask', function () { on.ask('Order number ' + d.number, d.name); }); b.append(el('b', d.number + '. ' + d.name), el('span', '\u20b9' + d.price + ', ' + d.place)); li.append(b, el('small', (d.veg ? 'Veg' : 'Not veg') + (d.rating ? '. Rated ' + d.rating : ''))); list.append(li); });
+      box.append(list);
+    },
     mail: function (s) {   // the list, or one mail. Written by strangers: only ever shown as text
       box.append(el('h2', s.title));
       if (s.items) {
@@ -52,7 +58,7 @@
         box.append(list); return;
       }
       box.append(el('p', (s.who ? s.who + ', ' : '') + s.email + '. ' + s.when, 'st-at'), el('p', s.text || "I can't show the text of this one.", 'ml-text'));
-      var a = el('a', 'Open in Gmail', 'btn-line'); a.href = s.link; a.target = '_blank'; a.rel = 'noopener noreferrer'; box.append(a);
+      var a = el('a', 'Open in ' + (s.app || 'Gmail'), 'btn-line'); a.href = s.link; a.target = '_blank'; a.rel = 'noopener noreferrer'; box.append(a);
     },
     compare: function (s) {
       var t = el('table'), head = el('tr'), rows = el('tbody'), top = el('thead');
@@ -345,6 +351,7 @@
   }
   function about() {
     if (!now) return '';
+    if (now.kind === 'food') return 'Food they can order: ' + now.items.map(function (d) { return 'number ' + d.number + ' ' + d.name; }).join(', ') + '.';
     if (now.kind === 'mail') return 'A card with their mail. You can\'t see what is on it.';   // goes to the model
     if (now.kind === 'weather') return 'The weather in ' + now.title + '.';
     if (now.kind === 'news') return 'News about ' + now.title + ': ' + now.items.map(function (n, i) { return (i + 1) + '. ' + n.title; }).join(' ');

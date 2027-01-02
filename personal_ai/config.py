@@ -90,6 +90,8 @@ class Settings:
     mail_key: str = ""                           # locks the saved mail passwords; make one with: python -m personal_ai.cli mail-key
     google_client_id: str = ""                   # the Connect Google button, see desk/google.py. It needs mail_key too
     google_client_secret: str = ""
+    microsoft_client_id: str = ""                # the Connect Outlook button, see desk/outlook.py. It needs mail_key too
+    microsoft_client_secret: str = ""
     vapid_private_key: str = ""                  # notifications; make one with: python -m personal_ai.cli push-key
     scheduler_enabled: bool = True               # run due sections inside the web server
 
@@ -167,6 +169,8 @@ def load_settings() -> Settings:
         mail_key=e("MAIL_KEY", ""),
         google_client_id=e("GOOGLE_CLIENT_ID", ""),
         google_client_secret=e("GOOGLE_CLIENT_SECRET", ""),
+        microsoft_client_id=e("MICROSOFT_CLIENT_ID", ""),
+        microsoft_client_secret=e("MICROSOFT_CLIENT_SECRET", ""),
         vapid_private_key=e("VAPID_PRIVATE_KEY", ""),
         scheduler_enabled=_bool(e("SCHEDULER_ENABLED"), True),
     )

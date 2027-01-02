@@ -141,3 +141,4 @@
 .app .mc .mc-open, .app .mc .mc-open:hover:not(:disabled) { background: #fff; font-size: 30px; border-color: #8FA9AF; } .app .mc button:disabled { opacity: 1; cursor: default; } .app .mc .mc-X { border-color: #F5B93F; background: #FFF1CC; } .app .mc .mc-O { border-color: #0B6158; background: #D8ECE6; }
 @media (min-width: 900px) { .app .mc button { height: min(54px, 6dvh); } }
 .ml-text { white-space: pre-wrap; overflow-wrap: anywhere; } .ask-card span { white-space: pre-wrap; overflow-wrap: anywhere; }
+.nw-ask b { display: block; }

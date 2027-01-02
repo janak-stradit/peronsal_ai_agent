@@ -14,14 +14,14 @@ from datetime import datetime, timedelta, timezone
 from cryptography.fernet import InvalidToken
 
 from ..db import execute, query, query_one
-from ..desk import letters, mail, store
+from ..desk import letters, mail, outlook, store
 from ..sections import ops
 from . import accounts as acc
 from . import screens, today
 from .services import ServiceError
 
 log = logging.getLogger("personal_ai.web")
-FRESH = timedelta(seconds=20)         # they asked, so I look in Gmail again unless I just did
+FRESH = timedelta(seconds=20)         # they asked, so I look in the inbox again unless I just did
 LISTED, KEPT = 5, 1800               # mails in one list; how long I know which mail we were at (seconds)
 _at: dict[str, dict] = {}            # person: the mails last listed and the one being read. In memory only
 ALOUD = 700
@@ -59,7 +59,7 @@ def for_model(pending: dict) -> str:
     return f"An email {'reply' if pending.get('reply') else 'draft'} waits for their yes: “{pending.get('about', '')}” If they want it different, call write_mail again with the whole new text."
 
 
-TOLD = ("Their Gmail is connected. You never see their mail: read_mail makes the app itself read it out to them. To answer one or to write a new one, call write_mail with words "
+TOLD = ("Their mail is connected. You never see their mail: read_mail makes the app itself read it out to them. To answer one or to write a new one, call write_mail with words "
         "made only from what they told you. Never say you read, drafted or sent something without calling the tool, and never guess what a mail said. "
         "When they say send it and no draft waits, nothing is ready to go: ask what to write and to whom.")
 
@@ -89,7 +89,7 @@ class Mail:
 
     def __init__(self, db, user: dict, deps, client=None, lang: str = "en"):
         self.db, self.user, self.deps, self.client, self.lang = db, user, deps, client, lang
-        self.stale = ""                  # said first when Gmail could not be reached
+        self.stale = ""                  # said first when the inbox could not be reached
 
     def _scope(self, conn):
         return store.scope(conn, self.user["id"], work_name=self.deps.settings.work_space_name)
@@ -109,12 +109,14 @@ class Mail:
 
     def _password(self, d, message_id: str = "", space_id=None) -> dict:
         """The inbox a mail is in, or the one to send from, with its password opened."""
-        box = query_one(d.conn, """SELECT b.id, b.space_id, b.email, b.secret, b.google_id FROM desk.mailboxes b
+        box = query_one(d.conn, """SELECT b.id, b.space_id, b.email, b.secret, b.google_id, b.kind FROM desk.mailboxes b
                                    WHERE (%s::uuid IS NULL OR b.space_id = %s::uuid)
                                    ORDER BY EXISTS (SELECT 1 FROM desk.mail m WHERE m.mailbox_id = b.id AND m.message_id = %s AND %s <> '') DESC,
                                             b.google_id IS NOT NULL, b.created_at LIMIT 1""", (space_id, space_id, message_id, message_id))
         if not box:
-            raise ServiceError(404, "Your Gmail isn't connected yet. You can do that on the Mail page, under your Desk.")
+            raise ServiceError(404, "Your mail isn't connected yet. You can do that on your Desk, under Connections.")
+        if box["kind"] == "outlook":     # its key is fetched when it is needed, outside this transaction
+            return box
         if box["google_id"]:
             raise ServiceError(403, "I can only see the senders and subjects of this inbox. Connect it with an app password on the Mail page, then I can read and send.")
         try:
@@ -131,7 +133,7 @@ class Mail:
             old = [b for b in boxes if b["problem"]]
             self.stale = f"{old[0]['problem']} So this may not be the newest. " if old else ""
             if not boxes:
-                raise ServiceError(404, "Your Gmail isn't connected yet. You can do that on the Mail page, under your Desk.")
+                raise ServiceError(404, "Your mail isn't connected yet. You can do that on your Desk, under Connections.")
             return mail.newest(d)
 
     def _when(self, m: dict) -> str:
@@ -173,14 +175,18 @@ class Mail:
         m = rows[i]
         with self.db() as conn, self._scope(conn) as d:
             box = self._password(d, m["message_id"])
-        text = letters.words(self.deps.extra.get("letter", letters.fetch)(box["email"], box["password"], m["message_id"]))
+        if box["kind"] == "outlook":
+            raw = outlook.fetch(outlook.access(self.db, self.user, self.deps.settings, box), m["message_id"])
+        else:
+            raw = self.deps.extra.get("letter", letters.fetch)(box["email"], box["password"], m["message_id"])
+        text = letters.words(raw)
         self._keep(rows, i)
         show({"screen": screens.letter(m, self._when(m), text)})
         aloud = " ".join(re.sub(r"(\w)[ \t]*\n+", r"\1. ", re.sub(r"(?:https?://|www\.)\S+", "a link", text)).split())   # a line's end is a pause
         if len(aloud) > ALOUD:
             aloud = aloud[:ALOUD].rsplit(" ", 1)[0] + "… The rest is on your screen."
         who = m["from_name"] or m["from_email"] or "Someone"
-        return self._said(f"{who} wrote, {(m['subject'] or 'without a subject').rstrip('.')}. " + (aloud or "There's no text I can read in it. Open it in Gmail.") +
+        return self._said(f"{who} wrote, {(m['subject'] or 'without a subject').rstrip('.')}. " + (aloud or "There's no text I can read in it. Open it in your mail app.") +
                           (" … To answer, just tell me what to say." if aloud else ""), "I read a mail to you.", text)
 
     # ---- writing
@@ -250,14 +256,18 @@ class Mail:
                 box = self._password(d, action.get("reply", ""), m["space_id"])
                 store.finish_message(d, m["id"], "sent", touch=False)
         try:
-            self.deps.extra.get("send_letter", letters.send)(box["email"], box["password"], to=m["recipient"], subject=m["subject"], body=m["body"], reply_to=action.get("reply", ""))
+            what = {"to": m["recipient"], "subject": m["subject"], "body": m["body"], "reply_to": action.get("reply", "")}
+            if box["kind"] == "outlook":
+                outlook.send(outlook.access(self.db, self.user, self.deps.settings, box), box["email"], **what)
+            else:
+                self.deps.extra.get("send_letter", letters.send)(box["email"], box["password"], **what)
         except letters.Unsure as e:
             return self._said(e.message)
         except Exception as e:
             log.warning("a mail was not sent (%s)", type(e).__name__)
             with self.db() as conn, self._scope(conn) as d:
                 execute(d.conn, "UPDATE desk.messages SET status = 'waiting', approved_key = NULL, approved_at = NULL, expires_at = NULL, sent_at = NULL WHERE id = %s", (m["id"],))
-            return self._said((e.message if isinstance(e, letters.NotSent) else "Something went wrong, so it isn't sent.") + " It's still on your Desk, under Messages.")
+            return self._said((e.message if isinstance(e, (letters.NotSent, mail.Refused)) else "Something went wrong, so it isn't sent.") + " It's still on your Desk, under Messages.")
         with self.db() as conn:
             with self._scope(conn) as d:
                 store.wrote_to(d, m["id"])

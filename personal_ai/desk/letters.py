@@ -83,13 +83,17 @@ def words(raw: bytes) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
 
 
-def send(address: str, password: str, *, to: str, subject: str, body: str, reply_to: str = "") -> None:
+def build(address: str, *, to: str, subject: str, body: str, reply_to: str = "") -> EmailMessage:
     m = EmailMessage(policy=policy.SMTP)
-    m["From"], m["To"], m["Subject"], m["Date"], m["Message-ID"] = address, to, subject, formatdate(localtime=True), make_msgid(domain="gmail.com")
+    m["From"], m["To"], m["Subject"], m["Date"], m["Message-ID"] = address, to, subject, formatdate(localtime=True), make_msgid(domain=address.rsplit("@", 1)[-1])
     if ID.fullmatch(reply_to or ""):
         m["In-Reply-To"] = m["References"] = f"<{reply_to}>"
     m.set_content(body)
-    server = None
+    return m
+
+
+def send(address: str, password: str, *, to: str, subject: str, body: str, reply_to: str = "") -> None:
+    m, server = build(address, to=to, subject=subject, body=body, reply_to=reply_to), None
     try:
         try:
             server = smtplib.SMTP_SSL(SMTP, 465, context=ssl.create_default_context(), timeout=30)

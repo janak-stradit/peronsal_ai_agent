@@ -130,7 +130,7 @@ def connect(db, user: dict, deps, space_id, address: str, password: str) -> None
     with db() as conn:
         with store.scope(conn, user["id"], work_name=deps.settings.work_space_name) as d:
             box = query_one(d.conn, """INSERT INTO desk.mailboxes (space_id, email, secret) VALUES (%s, %s, %s)
-                                       ON CONFLICT (space_id, email) DO UPDATE SET secret = EXCLUDED.secret, google_id = NULL, refused = false RETURNING id""",
+                                       ON CONFLICT (space_id, email) DO UPDATE SET secret = EXCLUDED.secret, google_id = NULL, kind = 'gmail', refused = false RETURNING id""",
                             (d.space(space_id)["id"], address, lock.encrypt(password.encode()).decode()))
             keep(d, box["id"], rows)
 
@@ -153,18 +153,18 @@ def keep(d: Desk, box_id, rows: list[dict] | None, problem: str = "", refused: b
 
 def refresh(db, user: dict, deps, only=None, every: timedelta = EVERY) -> None:
     """Read the person's inboxes that are due, or the one they asked for."""
-    from . import google
+    from . import google, outlook
     if not ready(deps.settings):
         return
     with db() as conn:
         with store.scope(conn, user["id"], work_name=deps.settings.work_space_name) as d:
-            due = query(d.conn, """SELECT b.id, b.email, b.secret, g.secret AS google FROM desk.mailboxes b LEFT JOIN desk.google g ON g.id = b.google_id
+            due = query(d.conn, """SELECT b.id, b.email, b.kind, b.secret, g.secret AS google FROM desk.mailboxes b LEFT JOIN desk.google g ON g.id = b.google_id
                                    WHERE %s::uuid = b.id OR %s::uuid IS NULL AND NOT b.refused AND (b.tried_at IS NULL OR b.tried_at < %s)""",
                         (only, only, datetime.now(timezone.utc) - every))
     for box in due:
         rows, problem, refused = None, "", False
         try:
-            rows = google.read_mail(deps.settings, box["google"]) if box["google"] else read(deps.extra.get("mail", download)(box["email"], _lock(deps.settings).decrypt(box["secret"].encode()).decode()))
+            rows = outlook.read_mail(outlook.access(db, user, deps.settings, box)) if box["kind"] == "outlook" else google.read_mail(deps.settings, box["google"]) if box["google"] else read(deps.extra.get("mail", download)(box["email"], _lock(deps.settings).decrypt(box["secret"].encode()).decode()))
         except InvalidToken:
             problem, refused = "I can't open the saved password any more. Connect this inbox again.", True
         except ServiceError as e:
@@ -179,13 +179,17 @@ def refresh(db, user: dict, deps, only=None, every: timedelta = EVERY) -> None:
 
 def mailboxes(d: Desk) -> list[dict]:
     """Without the passwords: they are never shown again."""
-    return query(d.conn, "SELECT id, space_id, email, read_at, problem, refused, google_id FROM desk.mailboxes ORDER BY created_at")
+    return query(d.conn, "SELECT id, space_id, email, read_at, problem, refused, google_id, kind FROM desk.mailboxes ORDER BY created_at")
 
 
 def newest(d: Desk) -> list[dict]:
-    rows = query(d.conn, """SELECT m.id, m.space_id, m.message_id, m.from_name, m.from_email, m.subject, m.sent_at, m.unread, b.email AS inbox
+    from . import outlook
+    rows = query(d.conn, """SELECT m.id, m.space_id, m.message_id, m.from_name, m.from_email, m.subject, m.sent_at, m.unread, b.email AS inbox, b.kind
                             FROM desk.mail m JOIN desk.mailboxes b ON b.id = m.mailbox_id ORDER BY m.sent_at DESC LIMIT 100""")
     for m in rows:
+        if m["kind"] == "outlook":
+            m["link"] = outlook.WEB
+            continue
         m["link"] = f"https://mail.google.com/mail/?authuser={quote(m['inbox'], safe='')}" + (
             f"#search/{quote('rfc822msgid:' + m['message_id'], safe='')}" if m["message_id"] else "")
     return rows

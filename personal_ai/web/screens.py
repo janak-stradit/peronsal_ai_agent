@@ -195,13 +195,17 @@ def train(found: dict) -> dict:
     return {"kind": "train", "title": f"{found['number']} {found['name']}"[:120], "days": found["days"], "stops": found["stops"]}
 
 
+def food(wanted: str, rows: list[dict], practice: bool) -> dict:
+    return {"kind": "food", "title": wanted[:1].upper() + wanted[1:], "practice": practice, "items": [{k: d[k] for k in ("number", "name", "place", "price", "veg", "rating")} for d in rows]}
+
+
 def mails(rows: list[dict], when) -> dict:
     return {"kind": "mail", "title": "Your mail", "items": [{"who": m["from_name"] or m["from_email"] or "Unknown sender", "about": m["subject"] or "No subject",
                                                              "when": when(m), "unread": m["unread"]} for m in rows]}
 
 
 def letter(m: dict, when: str, text: str) -> dict:
-    return {"kind": "mail", "title": m["subject"] or "No subject", "who": m["from_name"] or "", "email": m["from_email"], "when": when, "text": text[:6000], "link": m["link"]}
+    return {"kind": "mail", "title": m["subject"] or "No subject", "who": m["from_name"] or "", "email": m["from_email"], "when": when, "text": text[:6000], "link": m["link"], "app": "Outlook" if m.get("kind") == "outlook" else "Gmail"}
 
 
 def movies(wanted: str, found: list[dict], region: str) -> dict | None:

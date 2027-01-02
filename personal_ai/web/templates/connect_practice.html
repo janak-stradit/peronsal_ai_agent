@@ -1,0 +1,7 @@
+{% extends "app_base.html" %}
+{% block title %}Practice sign-in{% endblock %}
+{% block content %}
+<div class="narrow"><div class="page-head"><div><h1>Allow Personal AI to order food?</h1><p>This is a practice page of Personal AI, not Swiggy. Later you would be on Swiggy's own page here and sign in there.</p></div></div>
+<section class="card"><div class="card-body"><p>Personal AI would like to:</p><ul><li>look for food and fill your cart</li><li>see your saved addresses</li><li>place orders, each one after your yes</li><li>see where your orders are</li></ul>
+<form method="post" action="/desk/connections/practice" class="more-actions"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="state" value="{{ state }}"><input type="hidden" name="challenge" value="{{ challenge }}"><button class="btn-main" name="allow" value="yes">Allow</button><button class="btn-line" name="allow" value="no">Don't allow</button></form></div></section></div>
+{% endblock %}

@@ -421,7 +421,8 @@
       request = null;
       if (d.heard && row) { row.textContent = d.heard; history.forEach(function (h) { if (h.role === 'user' && h.text === text) h.text = d.heard; }); }
       if (spoken && row) correctable(row);
-      if (d.screen && !screen) Screens.show(d.screen, tag(code)); else if (!d.screen && (d.card || /weather|story/.test(Screens.kind()))) Screens.hide();
+      if (d.pending && d.pending.do === 'order') Screens.hide();   // the order card says it all
+      else if (d.screen && !screen) Screens.show(d.screen, tag(code)); else if (!d.screen && (d.card || /weather|story/.test(Screens.kind()))) Screens.hide();
       var first = (d.mark !== undefined && Screens.mark(d.mark)) || Screens.first();
       if (first && first.play && (typing || !talking)) { after(first.play); first = null; }
       undo = d.done && d.done.undo || null;
