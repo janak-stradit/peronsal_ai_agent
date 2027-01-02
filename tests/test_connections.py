@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urlparse
 from personal_ai.db import execute, query, query_one
 from personal_ai.desk import mail
 from personal_ai.sections import ops
-from personal_ai.web import foodtalk, swiggy
+from personal_ai.web import connections, foodtalk, swiggy
 from personal_ai.web.services import ServiceError
 from tests.test_talk import Script, TalkBase, use
 
@@ -96,7 +96,7 @@ class Ordering(Base):
     def test_find_choose_yes_and_only_once(self):
         found, asked, script = self.dosa()
         self.assertEqual([(d["number"], d["name"]) for d in found["screen"]["items"]], [(1, "Paneer Dosa")])
-        self.assertIn("2 Paneer Dosa, from Practice Dosa House. 366 rupees with delivery and tax, paid on delivery. To: 12 Practice Street, Pune. Shall I order it?", asked["say"])
+        self.assertIn("2 Paneer Dosa, from Practice Dosa House. 366 rupees with delivery and tax, paid on delivery. It takes about 30 to 35 minutes. To: 12 Practice Street, Pune. Shall I order it?", asked["say"])
         self.assertTrue(asked["private"])
         self.assertEqual((asked["card"]["yes"], self.orders(), swiggy._orders), ("Yes, order it", ["waiting"], {}))
         done = self.say("yes", asked)
@@ -135,6 +135,39 @@ class Ordering(Base):
         self.assertNotIn("pending", self.say("number 99"))
         self.assertIn("To: Practice Tech Park", self.say("the pizza to work")["say"])
         self.assertEqual(self.orders(), ["waiting"])
+
+    def test_at_most_three_are_read_out(self):
+        script = self.ai(("find_food", {"dish": "", "veg_only": False}), "What?", ("find_food", {"dish": "food", "veg_only": False}), "These.")
+        self.say("I'm hungry")
+        self.assertEqual(len(self.say("any food")["screen"]["items"]), 5)
+        told = json.dumps(script.talks[-1]["messages"][-1], default=str)
+        self.assertEqual((told.count("- number"), "2 more on the screen" in told), (3, True))
+
+    def test_the_delivery_time(self):
+        self.assertEqual([foodtalk._wait(x) for x in ("30-35 MINS", "25 mins", "", None, "soon")], ["about 30 to 35 minutes", "about 25 minutes", "", "", ""])
+
+    def test_orders_are_encrypted_and_can_be_deleted(self):
+        _, asked, _ = self.dosa()
+        self.say("yes", asked)
+        row = query_one(self.conn, "SELECT * FROM core.orders WHERE user_id = %s", (self.user["id"],))
+        self.assertFalse({"place", "items", "total", "address_id", "payment", "outside_id"} & set(row))
+        self.assertNotIn("Dosa", str(row))
+        opened = connections.unseal(self.deps.settings, self.user["id"], row["details"])
+        self.assertEqual((opened["place"], opened["items"][0]["count"]), ("Practice Dosa House", 2))
+        self.assertIsNone(connections.unseal(self.deps.settings, "somebody else", row["details"]))
+        other = self.new_client()
+        self.login_html(self.make_user()["email"], client=other)
+        self.post(P + "/orders/delete", {}, client=other)
+        self.assertEqual(self.orders(), ["placed"])
+        _, asked, _ = self.dosa()
+        self.assertIn("Delete my orders", self.client.get(P).text)
+        self.assertEqual(self.post(P + "/orders/delete", {}).headers["location"], P + "?msg=orders_deleted")
+        self.assertEqual((self.orders(), swiggy._orders), ([], {}))
+        self.assertNotIn("Your orders", self.client.get(P).text)
+        self.assertIn("too old or has changed", self.say("yes", asked)["say"])
+        self.assertEqual(swiggy._orders, {})
+        execute(self.conn, "INSERT INTO core.orders (user_id, app, practice, status, details, seen_key) VALUES (%s, 'swiggy', true, 'placed', 'broken', 'x')", (self.user["id"],))
+        self.assertIn("An older order", self.client.get(P).text)
 
     def test_the_button_to_the_real_swiggy(self):
         found, _, _ = self.dosa()

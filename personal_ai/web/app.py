@@ -43,7 +43,7 @@ CSRF_COOKIE = "pa_csrf"
 
 # Fixed texts shown after a redirect (?msg=key), so no free text is reflected into the page.
 MESSAGES = {
-    "app_connected": "Connected. In Talk, say: order a paneer dosa.", "app_disconnected": "Disconnected. I deleted the key.", "saved": "Saved.", "outlook_connected": "Outlook is connected. In Talk, say: check my mail.",
+    "app_connected": "Connected. In Talk, say: order a paneer dosa.", "app_disconnected": "Disconnected. I deleted the key.", "saved": "Saved.", "orders_deleted": "Your orders are deleted here. Swiggy keeps its own list.", "outlook_connected": "Outlook is connected. In Talk, say: check my mail.",
     "welcome": "Welcome! Check your email to confirm your address.",
     "logged_out": "You are signed out.",
     "password_set": "Your password is set. Sign in with it now.",
@@ -637,7 +637,7 @@ def create_app(settings: Settings | None = None, *, connect_fn=None, send_mail_f
 
 
 ACTION_LABELS = {
-    "app_connected": "Connected an app", "app_disconnected": "Disconnected an app", "outlook_connected": "Connected Outlook", "app_limit": "Changed a spending limit", "food_ordered": "Ordered food",
+    "app_connected": "Connected an app", "app_disconnected": "Disconnected an app", "outlook_connected": "Connected Outlook", "app_limit": "Changed a spending limit", "food_ordered": "Ordered food", "orders_deleted": "Deleted their food orders",
     "google_connected": "Connected Google", "google_disconnected": "Disconnected Google",
     "helper_named": "Named the assistant", "clothes_chosen": "Chose the assistant's clothes",
     "talks_on": "Started keeping past talks", "talks_off": "Stopped keeping past talks", "talks_deleted": "Deleted past talks",

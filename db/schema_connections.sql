@@ -16,14 +16,21 @@ CREATE TABLE IF NOT EXISTS core.orders (
     app         text NOT NULL,
     practice    boolean NOT NULL,
     status      text NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'placing', 'placed', 'unsure', 'failed', 'dropped')),
-    place       text NOT NULL,                           -- the restaurant
-    items       jsonb NOT NULL,                          -- [{"id", "name", "count", "price"}]
-    total       numeric(10, 2) NOT NULL,
-    address_id  text NOT NULL,                           -- the app's id for it. The address itself is not kept here
-    payment     text NOT NULL,
+    details     text NOT NULL DEFAULT '',                -- the restaurant, food, price and address id, encrypted (see connections.seal)
     seen_key    text NOT NULL,                           -- a yes counts only for exactly what was read out
-    outside_id  text NOT NULL DEFAULT '',
     created_at  timestamptz NOT NULL DEFAULT now(),
     placed_at   timestamptz
 );
 CREATE INDEX IF NOT EXISTS ix_orders_person ON core.orders (user_id, created_at DESC);
+-- Earlier these were readable columns. They go once every order is encrypted; until then they may stay empty.
+ALTER TABLE core.orders ADD COLUMN IF NOT EXISTS details text NOT NULL DEFAULT '';
+DO $$ DECLARE c text; BEGIN
+    FOR c IN SELECT column_name FROM information_schema.columns WHERE table_schema = 'core' AND table_name = 'orders'
+             AND column_name IN ('place', 'items', 'total', 'address_id', 'payment', 'outside_id') LOOP
+        IF EXISTS (SELECT 1 FROM core.orders WHERE details = '') THEN
+            EXECUTE format('ALTER TABLE core.orders ALTER COLUMN %I DROP NOT NULL', c);
+        ELSE
+            EXECUTE format('ALTER TABLE core.orders DROP COLUMN %I', c);
+        END IF;
+    END LOOP;
+END $$;

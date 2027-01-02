@@ -6,8 +6,6 @@ the answer to an order is unclear it looks at their orders, and never sends it a
 """
 from __future__ import annotations
 
-import hashlib
-import json
 import logging
 import re
 import time
@@ -19,7 +17,7 @@ from . import connections, screens, swiggy
 from .services import ServiceError
 
 log = logging.getLogger("personal_ai.web")
-SHOWN, KEPT, MOST_SEEN = 5, 1800, 60
+SHOWN, ALOUD, KEPT, MOST_SEEN = 5, 3, 1800, 60      # shown, and of those read out
 WAITS = 15                           # minutes a price may wait for their yes
 _seen: dict[str, dict] = {}          # person: the dishes I showed, by number. In memory only
 ORDER_IT = re.compile(r"^\W*(?:(?:yes|yeah|ok|okay|sure|please|now)\W+)*(?:order|place) (?:it|that|this|the order)(?: now| please)*\W*$", re.I)
@@ -71,6 +69,18 @@ def tools(tool) -> list[dict]:
 
 def _money(n) -> str:
     return f"{float(n):g} rupees"
+
+
+def forget(user_id) -> None:
+    """What is only in memory."""
+    for kept in (_seen, swiggy._orders, swiggy._carts):
+        kept.pop(str(user_id), None)
+
+
+def _wait(said) -> str:
+    """"30-35 MINS" the way people say it."""
+    n = [int(x) for x in re.findall(r"\d{1,3}", str(said or ""))][:2]
+    return f"about {n[0]} to {n[1]} minutes" if len(n) == 2 and n[0] < n[1] else f"about {n[0]} minutes" if n else ""
 
 
 class Food:
@@ -133,8 +143,10 @@ class Food:
             picked.append({**d, "number": n + 1})
         _seen[str(self.user["id"])] = {"rows": rows, "since": time.monotonic()}
         show({"screen": screens.food(dish, picked, self.row["practice"])})
-        return "From Swiggy, on their screen now. Say only what matters and ask which one:\n" + "\n".join(
-            f"- number {d['number']}: {d['name']}, {d['place']}, {_money(d['price'])}, {'veg' if d['veg'] else 'not veg'}{', rated ' + d['rating'] if d['rating'] else ''}" for d in picked)
+        more = [f"number {d['number']}: {d['name']}, {d['place']}, {_money(d['price'])}" for d in picked[ALOUD:]]
+        return f"From Swiggy, on their screen now. Name at most {ALOUD} of them aloud, without the numbers, and ask which one:\n" + "\n".join(
+            f"- number {d['number']}: {d['name']}, {d['place']}, {_money(d['price'])}, {'veg' if d['veg'] else 'not veg'}{', rated ' + d['rating'] if d['rating'] else ''}" for d in picked[:ALOUD]) + (
+            f"\nOnly say that there are {len(more)} more on the screen. Don't read these out unless they ask: {'; '.join(more)}" if more else "")
 
     def _cart(self, rows: list[dict], address_id: str) -> dict:
         self._call("update_food_cart", restaurantId=rows[0]["place_id"], restaurantName=rows[0]["place"], addressId=address_id, cartItems=[{"menu_item_id": r["id"], "quantity": r["count"]} for r in rows])
@@ -147,7 +159,7 @@ class Food:
         cash = next((p for p in pay if p.lower() in ("cash", "cod")), None)
         if not cash:
             raise ServiceError(409, "Swiggy doesn't offer paying on delivery for this order, and that's the only way I can pay. Tell them.")
-        return {"total": float(cart["pricing"]["to_pay"]), "payment": cash}
+        return {"total": float(cart["pricing"]["to_pay"]), "payment": cash, "wait": _wait((cart.get("restaurant") or {}).get("deliverySubtitle"))}
 
     def propose(self, dishes, address: str) -> dict:
         """The question. The turn ends here, and the model isn't told the address."""
@@ -169,18 +181,21 @@ class Food:
             raise ServiceError(409, f"With delivery and tax this comes to {_money(cart['total'])}, and their limit for one order is {_money(most)}. Tell them. They can change the limit on their Desk, under Connections.")
         items = [{"id": r["id"], "place_id": r["place_id"], "name": r["name"], "count": r["count"], "price": r["price"]} for r in rows]
         line = " ".join(str(where.get("addressLine") or "").split())[:200]
-        key = hashlib.sha256(json.dumps([rows[0]["place_id"], items, cart, where["id"], line]).encode()).hexdigest()
+        settings = self.deps.settings
+        details = {"place": rows[0]["place"], "items": items, "total": cart["total"], "address_id": where["id"], "payment": cart["payment"]}
+        key = connections.mark_of(settings, details, line)
         with self.db() as conn:
             execute(conn, "UPDATE core.orders SET status = 'dropped' WHERE user_id = %s AND status = 'waiting'", (self.user["id"],))
-            made = query_one(conn, """INSERT INTO core.orders (user_id, app, practice, place, items, total, address_id, payment, seen_key)
-                                      VALUES (%s, 'swiggy', %s, %s, %s::jsonb, %s, %s, %s, %s) RETURNING id""",
-                             (self.user["id"], self.row["practice"], rows[0]["place"], json.dumps(items), cart["total"], where["id"], cart["payment"], key))
+            made = query_one(conn, "INSERT INTO core.orders (user_id, app, practice, details, seen_key) VALUES (%s, 'swiggy', %s, %s, %s) RETURNING id",
+                             (self.user["id"], self.row["practice"], connections.seal(settings, self.user["id"], details), key))
+        takes = "It takes " + cart["wait"] if cart["wait"] else "Swiggy doesn't say how long it takes"
+        wait = cart["wait"][:1].upper() + cart["wait"][1:] if cart["wait"] else "Delivery time not known"
         food = ", ".join(f"{r['count']} {r['name']}" for r in rows)
         test = self.row["practice"]
-        return {"say": f"{'This is practice. ' if test else ''}{food}, from {rows[0]['place']}. {_money(cart['total'])} with delivery and tax, paid on delivery. To: {line}. Shall I order it?",
+        return {"say": f"{'This is practice. ' if test else ''}{food}, from {rows[0]['place']}. {_money(cart['total'])} with delivery and tax, paid on delivery. {takes}. To: {line}. Shall I order it?",
                 "private": True, "kept": f"I prepared a food order: {food}.",
                 "pending": {"do": "order", "id": str(made["id"]), "key": key, "about": f"{food}, from {rows[0]['place']}"},
-                "card": {"title": f"{food}", "detail": f"{rows[0]['place']}\n{_money(cart['total'])} with delivery and tax, paid on delivery\nTo: {line}" + ("\nPractice: nothing is really ordered" if test else ""),
+                "card": {"title": f"{food}", "detail": f"{rows[0]['place']}\n{_money(cart['total'])} with delivery and tax, paid on delivery\n{wait}\nTo: {line}" + ("\nPractice: nothing is really ordered" if test else ""),
                          "yes": "Yes, order it"}}
 
     def drop(self, action: dict) -> dict:
@@ -188,9 +203,11 @@ class Food:
             execute(conn, "UPDATE core.orders SET status = 'dropped' WHERE id = %s AND user_id = %s AND status = 'waiting'", (action["id"], self.user["id"]))
         return {"say": "Okay, I didn't order anything."}
 
-    def _mark(self, order_id, status: str, outside_id: str = "") -> None:
+    def _mark(self, o: dict, status: str, outside_id: str = "") -> None:
+        details = {k: o[k] for k in ("place", "items", "total", "address_id", "payment")}
         with self.db() as conn:
-            execute(conn, "UPDATE core.orders SET status = %s, outside_id = %s, placed_at = CASE WHEN %s = 'placed' THEN now() END WHERE id = %s", (status, outside_id[:100], status, order_id))
+            execute(conn, "UPDATE core.orders SET status = %s, details = %s, placed_at = CASE WHEN %s = 'placed' THEN now() END WHERE id = %s",
+                    (status, connections.seal(self.deps.settings, self.user["id"], {**details, "outside_id": outside_id[:100]}), status, o["id"]))
             if status == "placed":
                 acc.log_activity(conn, "food_ordered", user=self.user, client=self.client)
 
@@ -202,9 +219,12 @@ class Food:
             self.row = connections.mine(conn, self.user["id"])
             if not self.row:
                 raise ServiceError(409, "Swiggy isn't connected any more, so I didn't order it.")
-            o = query_one(conn, """UPDATE core.orders SET status = 'placing' WHERE id = %s AND user_id = %s AND status = 'waiting' AND seen_key = %s AND practice = %s
-                                   AND total <= %s AND created_at > now() - make_interval(mins => %s) RETURNING *""",
-                          (action["id"], self.user["id"], action["key"], self.row["practice"], self.row["most"], WAITS))
+            o = query_one(conn, """SELECT id, practice, details FROM core.orders WHERE id = %s AND user_id = %s AND status = 'waiting' AND seen_key = %s AND practice = %s
+                                   AND created_at > now() - make_interval(mins => %s) FOR UPDATE""", (action["id"], self.user["id"], action["key"], self.row["practice"], WAITS))
+            what = connections.unseal(self.deps.settings, self.user["id"], o["details"]) if o else None
+            o = {**o, **what} if what and what["total"] <= self.row["most"] else None
+            if o:
+                execute(conn, "UPDATE core.orders SET status = 'placing' WHERE id = %s", (o["id"],))
             if not o:
                 old = query_one(conn, "SELECT status FROM core.orders WHERE id = %s AND user_id = %s", (action["id"], self.user["id"]))
                 raise ServiceError(409, "That order already went through once, so I won't send it again." if old and old["status"] in ("placing", "placed", "unsure") else
@@ -216,14 +236,14 @@ class Food:
                 raise ServiceError(409, f"The price changed to {_money(cart['total'])}, so I didn't order it. Ask me again if that's fine.")
             before = {x["orderId"] for x in self._call("get_food_orders", addressId=o["address_id"], activeOnly=True).get("orders") or []}
         except ServiceError as e:
-            self._mark(o["id"], "failed")
+            self._mark(o, "failed")
             return {"say": e.message.split(" Tell them")[0], "private": True}
         try:
             got = connections.service(self.row, self.user, self.deps).call("place_food_order", {"addressId": o["address_id"], "paymentMethod": o["payment"]})
             if got.get("normalizedStatus") != "success" or not got.get("orderId"):
                 raise swiggy.Unclear("no order number")
         except ServiceError as e:
-            self._mark(o["id"], "failed")
+            self._mark(o, "failed")
             return {"say": f"{e.message} So it isn't ordered.", "private": True}
         except Exception as e:
             log.warning("swiggy: unclear answer to an order (%s)", type(e).__name__)
@@ -232,10 +252,10 @@ class Food:
             except ServiceError:
                 new = []
             if len(new) != 1:
-                self._mark(o["id"], "unsure")
+                self._mark(o, "unsure")
                 return {"say": "I can't tell whether the order went through. Look in the Swiggy app before you order again. I won't send it a second time.", "private": True}
             got = new[0]
-        self._mark(o["id"], "placed", str(got["orderId"]))
+        self._mark(o, "placed", str(got["orderId"]))
         eta = " ".join(str(got.get("estimatedDelivery") or "").split())[:40]
         say = ("The practice order is placed. Nothing was really ordered." if o["practice"] else "Your Swiggy order is placed.") + (f" It should take {eta}." if eta else "")
         return {"say": say, "done": {"title": "Practice order placed" if o["practice"] else "Ordered", "detail": _list(rows, o["place"])}}
@@ -245,6 +265,7 @@ class Food:
             o = query_one(conn, """SELECT * FROM core.orders WHERE user_id = %s AND status IN ('placed', 'unsure') AND created_at > now() - interval '12 hours' ORDER BY created_at DESC LIMIT 1""", (self.user["id"],))
         if not o:
             return "They have no food order from the last twelve hours."
+        o = {**(connections.unseal(self.deps.settings, self.user["id"], o["details"]) or {"place": "a restaurant", "outside_id": ""}), **o}
         if o["status"] == "unsure":
             return "It isn't clear whether their last order went through. They should look in the Swiggy app."
         now = next(iter(self._call("track_food_order", orderId=o["outside_id"]).get("orders") or []), None)

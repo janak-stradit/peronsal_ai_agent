@@ -8,12 +8,18 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import json
+import os
 import secrets
 from types import SimpleNamespace
 from urllib.parse import urlencode
 
+from cryptography.exceptions import InvalidTag
 from cryptography.fernet import Fernet, InvalidToken
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
 
@@ -40,6 +46,32 @@ def _lock(settings) -> Fernet:
     if not ready(settings):
         raise ServiceError(503, "Connections aren't set up on this server yet. Whoever runs it needs to add MAIL_KEY.")
     return Fernet(settings.mail_key)
+
+
+def _key(settings, use: str) -> bytes:
+    """A key of its own for each use, made from MAIL_KEY."""
+    _lock(settings)
+    return HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=f"personal-ai {use}".encode()).derive(base64.urlsafe_b64decode(settings.mail_key))
+
+
+def seal(settings, user_id, details: dict) -> str:
+    """An order's details, encrypted with AES-256. They only open for the same person."""
+    nonce = os.urandom(12)
+    return base64.b64encode(nonce + AESGCM(_key(settings, "orders")).encrypt(nonce, json.dumps(details).encode(), str(user_id).encode())).decode()
+
+
+def unseal(settings, user_id, kept: str) -> dict | None:
+    """None when it can't be opened any more, for example after MAIL_KEY was changed."""
+    try:
+        raw = base64.b64decode(kept or "")
+        return json.loads(AESGCM(_key(settings, "orders")).decrypt(raw[:12], raw[12:], str(user_id).encode()))
+    except (InvalidTag, ValueError, ServiceError):
+        return None
+
+
+def mark_of(settings, *what) -> str:
+    """Stands for exactly this, and can't be guessed from the outside."""
+    return hmac.new(_key(settings, "order marks"), json.dumps(what).encode(), hashlib.sha256).hexdigest()
 
 
 def _open(settings, kept: str, seconds: int) -> dict:
@@ -101,7 +133,8 @@ def register(app: FastAPI, h: SimpleNamespace) -> None:
             with store.scope(conn, user["id"], work_name=settings.work_space_name) as d:
                 google_has, boxes = google.accounts(d), mail.mailboxes(d)
             food = mine(conn, user["id"])
-            orders = query(conn, "SELECT * FROM core.orders WHERE user_id = %s AND status NOT IN ('waiting', 'dropped') ORDER BY created_at DESC LIMIT 10", (user["id"],))
+            orders = query(conn, "SELECT id, status, practice, details, created_at FROM core.orders WHERE user_id = %s AND status NOT IN ('waiting', 'dropped') ORDER BY created_at DESC LIMIT 10", (user["id"],))
+        orders = [{**o, "what": unseal(settings, user["id"], o.pop("details"))} for o in orders]
         return h.render(request, "connections.html", code, user=user, food=food, orders=orders, boxes=boxes, google_has=google_has, ready=ready(settings), limits=LIMITS, later=LATER, outlook_ready=outlook.ready(settings), outlook_back=outlook.back_url(settings), **more)
 
     def done(request: Request, action: str, work, msg: str):
@@ -193,6 +226,16 @@ def register(app: FastAPI, h: SimpleNamespace) -> None:
         if most not in map(str, LIMITS):
             return page(request, 400, error="Pick one of the amounts.")
         return done(request, "app_limit", lambda conn, user: execute(conn, "UPDATE core.connections SET most = %s WHERE user_id = %s AND app = 'swiggy'", (int(most), user["id"])), "saved")
+
+    @app.post(PAGE + "/orders/delete", include_in_schema=False)
+    async def forget_orders(request: Request):
+        from . import foodtalk
+        await h.read_form(request)
+
+        def work(conn, user):          # one that is on its way this minute stays, so that it can't be lost halfway
+            execute(conn, "DELETE FROM core.orders WHERE user_id = %s AND NOT (status = 'placing' AND created_at > now() - interval '20 minutes')", (user["id"],))
+            foodtalk.forget(user["id"])
+        return done(request, "orders_deleted", work, "orders_deleted")
 
     @app.post(PAGE + "/swiggy/delete", include_in_schema=False)
     async def disconnect(request: Request):

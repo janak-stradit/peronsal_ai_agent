@@ -59,7 +59,7 @@ class Practice:
         rows = [{"menu_item_id": d["menu_item_id"], "name": d["name"], "quantity": n, "final_price": d["price"] * n} for d, n in cart["items"]]
         food = sum(r["final_price"] for r in rows)
         tax = round(food * 0.05)
-        return {"data": {"restaurant": {"id": cart["place"], "name": PLACES.get(cart["place"], "")}, "items": rows,
+        return {"data": {"restaurant": {"id": cart["place"], "name": PLACES.get(cart["place"], ""), "deliverySubtitle": "30-35 MINS"}, "items": rows,
                          "pricing": {"item_total": food, "delivery_charge": 30 if rows else 0, "taxes_and_charges": tax, "to_pay": food + tax + (30 if rows else 0)}},
                 "addressId": addressId, "availablePaymentMethods": ["Cash"]}
 
