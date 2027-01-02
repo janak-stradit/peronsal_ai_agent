@@ -1,0 +1,2 @@
+{% extends "base.html" %}{% block title %}Activity{% endblock %}{% block main %}<h1>Activity</h1><p>Who did what. It can't be changed or deleted here, and never shows what a message says.</p>
+<ul class="list log">{% for r in rows %}<li><b>{{ r.what }}</b><span>{{ r.who }}</span><small>{{ r.at|at }}</small></li>{% endfor %}</ul>{% endblock %}

@@ -3,6 +3,7 @@ __pycache__/
 *.pyc
 .idea/
 .env
+.env.stradit
 outbox/
 tests/
 backups/

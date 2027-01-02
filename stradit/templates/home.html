@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block main %}
+{% macro row(a) %}<li><a href="/action/{{ a.id }}"><b>{{ a.title }}</b><span>{{ KINDS[a.kind] }} to {{ a.to_whom }}{% if a.happens_at %}, {{ a.happens_at|when }}{% endif %}</span>
+<small>{{ a.by_name }}, {{ a.created_at|at }}{% if a.private %} · Private{% endif %}</small></a>{% if a.status != 'waiting' %}<em class="st-{{ a.status }}">{{ {'done':'Done','rejected':'Turned down','failed':'Did not go out','sending':'Check if it went out','approved':'Approved, not sent'}[a.status] }}</em>{% endif %}</li>{% endmacro %}
+{% if rules.stopped %}<div class="stopped" role="alert"><p><b>Everything is stopped.</b> Nothing can be approved or sent.</p>{% if me.role == 'ceo' %}<form method="post" action="/start"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Start again</button></form>{% endif %}</div>{% endif %}
+<h1>{% if me.role == 'leader' %}What you prepared{% elif mine %}{{ mine|length }} waiting for your yes{% else %}Nothing needs your yes{% endif %}</h1>
+{% if mine %}<ul class="list">{% for a in mine %}{{ row(a) }}{% endfor %}</ul>{% endif %}
+{% if other %}{% if me.role != 'leader' %}<h2>Waiting for the CEO</h2>{% endif %}<ul class="list">{% for a in other %}{{ row(a) }}{% endfor %}</ul>{% endif %}
+{% if me.role == 'leader' and not other and not past %}<p>Nothing yet. <a href="/new">Prepare an email, meeting or post</a>, and the CEO or Chief of Staff will decide.</p>{% endif %}
+{% if past %}<h2>Decided</h2><ul class="list past">{% for a in past %}{{ row(a) }}{% endfor %}</ul>{% endif %}
+{% if me.role != 'leader' and not rules.stopped %}<form method="post" action="/stop" class="stop"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger">Stop everything</button><span>Nothing can be approved or sent until the CEO starts it again.</span></form>{% endif %}
+{% endblock %}
