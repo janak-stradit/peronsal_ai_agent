@@ -4,7 +4,7 @@
 <div class="narrow">
 <div class="page-head"><div><h1>Connections</h1><p>Apps I can use for you. You sign in on the app's own page, so I never see that password. You can take it away at any time.</p></div></div>
 <section class="card"><div class="card-body"><h2>Swiggy</h2>
-<p class="note">Practice only. The restaurants are made up, and nothing is really ordered or paid. Real orders need Swiggy's approval first.</p>
+<p class="note">Practice only. The restaurants are made up, and nothing is really ordered or paid. Real orders by voice need Swiggy's approval first. Until then, Talk can show a button that opens Swiggy with your dish searched.</p>
 {% if food %}<p><b>Connected</b> since {{ food.created_at|dt }}. In <a href="/talk">Talk</a>, say “order a paneer dosa”. I read you the food, the price and the address, and order only after your yes.</p>
 <form method="post" action="/desk/connections/swiggy/limit" class="form"><input type="hidden" name="csrf" value="{{ csrf }}"><label class="field"><span>The most one order may cost</span><select name="most">{% for n in limits %}<option value="{{ n }}"{% if n == food.most %} selected{% endif %}>₹{{ n }}</option>{% endfor %}</select><small>With delivery and tax. Swiggy allows up to ₹1000.</small></label><div><button class="btn-line">Save the limit</button></div></form>
 <form method="post" action="/desk/connections/swiggy/delete" class="more-actions"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn-quiet">Disconnect Swiggy</button></form>

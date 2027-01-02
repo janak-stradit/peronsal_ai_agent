@@ -136,6 +136,17 @@ class Ordering(Base):
         self.assertIn("To: Practice Tech Park", self.say("the pizza to work")["say"])
         self.assertEqual(self.orders(), ["waiting"])
 
+    def test_the_button_to_the_real_swiggy(self):
+        found, _, _ = self.dosa()
+        self.assertEqual(found["screen"]["link"], "https://www.swiggy.com/search?query=paneer+dosa")
+        self.post(P + "/swiggy/delete", {})                    # it needs no connection
+        script = self.ai(("open_swiggy", {"dish": "dal & rice?x=1"}), "Press the button.")
+        r = self.say("get me real dal and rice")
+        self.assertEqual((r["screen"]["kind"], r["screen"]["link"]), ("swiggy", "https://www.swiggy.com/search?query=dal+%26+rice%3Fx%3D1"))
+        names = [x["name"] for x in script.talks[0]["tools"]]
+        self.assertIn("open_swiggy", names)
+        self.assertNotIn("order_food", names)
+
     def test_a_tap_needs_no_ai(self):
         self.dosa()
         script = self.ai()

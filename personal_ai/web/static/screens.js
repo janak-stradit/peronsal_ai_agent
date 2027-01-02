@@ -21,6 +21,7 @@
     try { return new Intl.DateTimeFormat(lang, { weekday: 'short' }).format(d); } catch (e) { return d.toDateString().slice(0, 3); }
   }
 
+  function toSwiggy(link) { var a = el('a', 'Open in Swiggy', 'btn-line'); a.href = link; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; }
   var DRAW = {
     weather: function (s) {
       var top = el('div', null, 'wx-now'), words = el('div'), days = el('ul', null, 'wx-days');
@@ -44,11 +45,14 @@
       });
       box.append(el('h2', s.title), list);
     },
+    swiggy: function (s) {   // they order and pay on Swiggy's own site
+      box.append(el('h2', s.title), el('p', 'You choose, order and pay on Swiggy. Check the address there first.', 'st-at'), toSwiggy(s.link));
+    },
     food: function (s) {   // what can be ordered. The names come from outside: only ever shown as text
       box.append(el('h2', s.title)); if (s.practice) box.append(el('p', 'Practice: made-up food, and nothing is really ordered.', 'st-at'));
       var list = el('ul', null, 'nw');
       s.items.forEach(function (d) { var li = el('li'), b = button('', 'nw-ask', function () { on.ask('Order number ' + d.number, d.name); }); b.append(el('b', d.number + '. ' + d.name), el('span', '\u20b9' + d.price + ', ' + d.place)); li.append(b, el('small', (d.veg ? 'Veg' : 'Not veg') + (d.rating ? '. Rated ' + d.rating : ''))); list.append(li); });
-      box.append(list);
+      box.append(list, el('p', 'For real food:', 'st-at'), toSwiggy(s.link));
     },
     mail: function (s) {   // the list, or one mail. Written by strangers: only ever shown as text
       box.append(el('h2', s.title));
@@ -351,6 +355,7 @@
   }
   function about() {
     if (!now) return '';
+    if (now.kind === 'swiggy') return 'A button that opens Swiggy, for ' + now.title + '. Nothing is ordered.';
     if (now.kind === 'food') return 'Food they can order: ' + now.items.map(function (d) { return 'number ' + d.number + ' ' + d.name; }).join(', ') + '.';
     if (now.kind === 'mail') return 'A card with their mail. You can\'t see what is on it.';   // goes to the model
     if (now.kind === 'weather') return 'The weather in ' + now.title + '.';
