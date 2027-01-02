@@ -137,3 +137,6 @@
 .app .sl-row .xo-again { width: auto; margin: 0; } .sl-all + .gm-wins { margin: 0; }
 @media (min-width: 900px) { .app .screen svg.sl { width: min(100%, 26dvh); } }
 @media (max-width: 899px) and (max-height: 700px) { .app .screen svg.sl { width: min(100%, 28dvh); } } .sl-row { margin-top: 8px; }
+.mc { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; margin: 10px auto 8px; max-width: 380px; } .app .mc button { height: min(64px, 7.6dvh); min-height: 44px; padding: 0; border: 3px solid transparent; border-radius: 14px; background: #14323A; color: #fff; font: 600 20px/1 Figtree, sans-serif; cursor: pointer; } .app .mc button:hover:not(:disabled) { background: #2B4E57; }
+.app .mc .mc-open, .app .mc .mc-open:hover:not(:disabled) { background: #fff; font-size: 30px; border-color: #8FA9AF; } .app .mc button:disabled { opacity: 1; cursor: default; } .app .mc .mc-X { border-color: #F5B93F; background: #FFF1CC; } .app .mc .mc-O { border-color: #0B6158; background: #D8ECE6; }
+@media (min-width: 900px) { .app .mc button { height: min(54px, 6dvh); } }

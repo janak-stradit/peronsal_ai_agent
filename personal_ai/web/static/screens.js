@@ -183,6 +183,12 @@
         var b = button('', g.yours === i ? 'rps-you' : '', function () { on.step(put(i)); }), me = el('b', sign); me.setAttribute('aria-hidden', 'true');
         b.append(me, el('span', mine(g.HANDS[i]))); if (g.yours === i) b.append(el('small', 'You')); if (g.mine === i) b.append(el('small', 'Me')); area.append(b);
       });
+    } else if (s.game === 'memory') {
+      area = el('div', null, 'mc');
+      g.cards.forEach(function (card, i) {
+        var who = g.owner[i], open = who || i === g.first || g.shown.indexOf(i) >= 0, b = button(open ? g.PICTURES[card].sign : String(i + 1), open ? 'mc-open' + (who ? ' mc-' + who : '') : '', function () { on.step(put(i)); });
+        b.disabled = !!who || !!g.end || i === g.first; b.setAttribute('aria-label', 'Card ' + (i + 1) + ', ' + (open ? mine(g.PICTURES[card].name) : 'closed') + (who ? who === 'X' ? ', yours' : ', mine' : '')); area.append(b);
+      });
     } else if (s.game === 'snakes') {
       area = el('div', null, 'sl-all');
       var line = el('div', null, 'sl-row'), side = function (who, name) { var p = el('p', null, 'sl-who'); p.append(el('i', null, 'sl-dot sl-dot-' + who), el('b', name + ' ' + (g.at[who] || 'start')), el('small', g.dice[who] ? 'rolled ' + g.dice[who] : '')); return p; };
@@ -197,7 +203,7 @@
       } else area.append(el('b', String(g.secret), 'gn-was'));
       if (g.tried.length) area.append(el('small', 'Tried: ' + g.tried.join(', ')));
     }
-    box.append(area, el('p', 'You ' + wins[0] + ' · Me ' + wins[1], 'gm-wins'));
+    box.append(area, el('p', g.pairs ? 'Pairs: You ' + g.pairs.X + ' · Me ' + g.pairs.O + (wins[0] + wins[1] ? ' · Won ' + wins.join('–') : '') : 'You ' + wins[0] + ' · Me ' + wins[1], 'gm-wins'));
     if (!g.free && !g.luck) levels(s, g.end);
   }
   function railway() {
@@ -225,11 +231,15 @@
     return Game.over(board) ? finish() : mine(MINE).replace('{n}', i + 1);
   }
   function finish() { var e = Game.over(board); if (e === 'X') wins[0]++; if (e === 'O') wins[1]++; return mine(END[e]); }
+  var closing;
   function told(r) {   // what a game of games.js says came of it
+    var g = Games[now.game]; clearTimeout(closing);
     if (r.end === 'X') wins[0]++; if (r.end === 'O') wins[1]++;
     var all = r.say.map(function (s) { return mine(s[0]).replace(/\{(\w)\}/g, function (_, k) { var v = s[1][k]; return typeof v === 'object' ? mine(v) : v; }); });
     if (r.end && !r.done) all.push(mine(END[r.end]));
-    return all.join(' ');
+    all = all.join(' ');
+    if (g.close && g.shown.length && !g.end) closing = setTimeout(function () { if (now && Games[now.game] === g) { verdict = told(g.close()); draw(); } }, 5000 + 70 * all.length);   // long enough to hear which cards they were
+    return all.charAt(0).toUpperCase() + all.slice(1);
   }
   function put(i) {
     unread = false;
@@ -307,6 +317,7 @@
     if (now.kind === 'game') {
       var g = now.game !== 'xo' && Games[now.game], end = g ? g.end && !g.free : Game.over(board), sq = g ? g.read(text) : Game.square(text), more = GO[2][1].has(said) || /^(play again|another round|new game|another one|फिर से खेलो|ફરીથી રમીએ)$/.test(said);
       if (g && g.luck && (sq >= 0 || GO[2][1].has(said))) return g.end ? deal() : put(0);   // "again" rolls again, and after the end either starts a new round
+      if (g && g.close && !g.end && GO[2][1].has(said)) return verdict;   // "again" in the middle of a round: say it again
       return more ? deal() : sq >= 0 && !end ? put(sq) : null;
     }
     if (now.kind === 'player' && now.items.length) {

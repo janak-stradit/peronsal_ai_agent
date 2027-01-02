@@ -1,4 +1,4 @@
-/* Four in a row, stone paper scissors, guess my number and snakes and ladders. X is the person, O the assistant, as in game.js.
+/* Four in a row, stone paper scissors, guess my number, snakes and ladders and memory cards. X is the person, O the assistant, as in game.js.
    Each game has deal(level, starts), put(move), read(words) and about(). What to say comes back as {say: [[words in our languages, values], …], end: 'X', 'O', '=' or ''}.
    Nothing here touches the page or asks the AI; screens.js draws it and reads it out. */
 (function () {
@@ -16,7 +16,7 @@
   }
   function number(text) {   // the number these words are, or -1 when they say something else too
     var t = plain(text).replace(/ (?:please|में|પર|માં|मध्ये|वाला)$/, '');
-    for (var was; was !== t;) { was = t; t = t.replace(/^(?:ok|okay|now|so|um|maybe|is it|is the number|it's|it is|i think|i say|i guess|my guess is|my number is|i take|i'll take|i'll go|i choose|i go|drop it|drop|put it|put|play|go|in|on|into|the|number|column|row|slot|क्या|कॉलम|नंबर|કૉલમ|નંબર) (?=.)/, ''); }
+    for (var was; was !== t;) { was = t; t = t.replace(/^(?:ok|okay|now|so|um|maybe|is it|is the number|it's|it is|i think|i say|i guess|my guess is|my number is|i take|i'll take|i'll go|i choose|i go|drop it|drop|turn over|turn|flip|open|cards|card|and|put it|put|play|go|in|on|into|the|number|column|row|slot|क्या|कॉलम|नंबर|કૉલમ|નંબર) (?=.)/, ''); }
     t = t.replace(/ (?:column|one)$/, function (m, i, all) { return m === ' one' && TENS.indexOf(all.slice(0, i)) > 1 ? m : ''; });
     if (/^\d{1,3}$/.test(t)) return +t;
     if (/^(?:a |one )?hundred$/.test(t)) return 100;
@@ -147,5 +147,85 @@
         (this.end ? this.end === 'X' ? ' They won.' : ' You won.' : ' They roll next, by saying roll.') + ' The app rolls for both: never name a roll or a square yourself.';
     }
   };
-  window.Games = { four: four, hands: hands, number: guess, snakes: snakes, column: top, cells: H };
+  // ---- memory cards: twelve, six pairs. I know only what was turned over, and remember each card I see with this chance
+  var KEEP = { easy: 0.15, normal: 0.5, hard: 0.95 }, CARDS = 12;
+  var PICTURES = [['🐱', 'cat|बिल्ली|બિલાડી|मांजर|বিড়াল|பூனை|పిల్లి|gato|chat|Katze'], ['☀️', 'sun|सूरज|સૂરજ|सूर्य|সূর্য|சூரியன்|సూర్యుడు|sol|soleil|Sonne'], ['🐟', 'fish|मछली|માછલી|मासा|মাছ|மீன்|చేప|pez|poisson|Fisch'],
+    ['🍎', 'apple|सेब|સફરજન|सफरचंद|আপেল|ஆப்பிள்|ఆపిల్|manzana|pomme|Apfel'], ['🐘', 'elephant|हाथी|હાથી|हत्ती|হাতি|யானை|ఏనుగు|elefante|éléphant|Elefant'], ['⭐', 'star|तारा|તારો|तारा|তারা|நட்சத்திரம்|నక్షత్రం|estrella|étoile|Stern'],
+    ['🚗', 'car|गाड़ी|ગાડી|गाडी|গাড়ি|கார்|కారు|coche|voiture|Auto'], ['🌸', 'flower|फूल|ફૂલ|फूल|ফুল|பூ|పువ్వు|flor|fleur|Blume']].map(function (p) {
+    var name = {}; p[1].split('|').forEach(function (w, i) { name[['en', 'hi', 'gu', 'mr', 'bn', 'ta', 'te', 'es', 'fr', 'de'][i]] = w; }); return { sign: p[0], name: name };
+  });
+  function mixed(list) { var a = list.slice(); for (var i = a.length - 1; i > 0; i--) { var k = any(i + 1), x = a[i]; a[i] = a[k]; a[k] = x; } return a; }
+  var memory = {
+    ASK: { en: 'Find the pairs. Say two cards, like 3 and 7.', hi: 'जोड़ियाँ ढूँढिए। दो कार्ड बोलिए, जैसे 3 और 7।', gu: 'જોડીઓ શોધો. બે કાર્ડ બોલો, જેમ કે 3 અને 7.', mr: 'जोड्या शोधा. दोन कार्डं सांगा, जसं 3 आणि 7.', bn: 'জোড়া খুঁজুন। দুটো কার্ড বলুন, যেমন 3 আর 7।', ta: 'ஜோடிகளைக் கண்டுபிடியுங்கள். இரண்டு அட்டைகள் சொல்லுங்கள், 3 மற்றும் 7 போல.', te: 'జతలు కనుక్కోండి. రెండు కార్డులు చెప్పండి, 3 మరియు 7 లాగా.', es: 'Encuentra las parejas. Di dos cartas, como 3 y 7.', fr: 'Trouve les paires. Dis deux cartes, comme 3 et 7.', de: 'Finde die Paare. Sag zwei Karten, zum Beispiel 3 und 7.' },
+    ONE: { en: 'Card {p}: {a}. And the second card?', hi: 'कार्ड {p}: {a}। और दूसरा कार्ड?', gu: 'કાર્ડ {p}: {a}. અને બીજું કાર્ડ?', mr: 'कार्ड {p}: {a}. आणि दुसरं कार्ड?', bn: 'কার্ড {p}: {a}। আর দ্বিতীয় কার্ড?', ta: 'அட்டை {p}: {a}. இரண்டாவது அட்டை?', te: 'కార్డు {p}: {a}. రెండో కార్డు?', es: 'Carta {p}: {a}. ¿Y la segunda?', fr: 'Carte {p} : {a}. Et la deuxième ?', de: 'Karte {p}: {a}. Und die zweite?' },
+    OPEN: { en: 'Pick a card that is still closed.', hi: 'कोई बंद कार्ड चुनिए।', gu: 'કોઈ બંધ કાર્ડ પસંદ કરો.', mr: 'बंद असलेलं कार्ड निवडा.', bn: 'একটা বন্ধ কার্ড বাছুন।', ta: 'மூடியிருக்கும் அட்டையைத் தேர்ந்தெடுங்கள்.', te: 'మూసి ఉన్న కార్డు ఎంచుకోండి.', es: 'Elige una carta que siga tapada.', fr: 'Choisis une carte encore cachée.', de: 'Nimm eine Karte, die noch verdeckt ist.' },
+    PAIR: { en: '{a} twice, a pair for you! Another turn.', hi: 'दोनों {a}: जोड़ी आपकी! एक और बारी।', gu: 'બંને {a}: જોડી તમારી! એક વધુ વારો.', mr: 'दोन्ही {a}: जोडी तुमची! अजून एक पाळी.', bn: 'দুটোই {a}: জোড়া আপনার! আরেকবার খেলুন।', ta: 'இரண்டும் {a}: ஜோடி உங்களுக்கு! இன்னொரு முறை.', te: 'రెండూ {a}: జత మీది! ఇంకో వంతు.', es: 'Dos veces {a}: ¡pareja para ti! Sigues tú.', fr: 'Deux fois {a} : une paire pour toi ! Rejoue.', de: 'Zweimal {a}: ein Paar für dich! Du darfst noch mal.' },
+    MISS: { en: '{a} and {b}, no pair.', hi: '{a} और {b}, जोड़ी नहीं।', gu: '{a} અને {b}, જોડી નથી.', mr: '{a} आणि {b}, जोडी नाही.', bn: '{a} আর {b}, জোড়া নয়।', ta: '{a}, {b}: ஜோடி இல்லை.', te: '{a}, {b}: జత కాదు.', es: '{a} y {b}, no es pareja.', fr: '{a} et {b}, pas de paire.', de: '{a} und {b}, kein Paar.' },
+    MINE: { en: 'I turn {p} and {q}:', hi: 'मैं {p} और {q} खोलता हूँ:', gu: 'હું {p} અને {q} ખોલું છું:', mr: 'मी {p} आणि {q} उघडतो:', bn: 'আমি {p} আর {q} খুলি:', ta: 'நான் {p}, {q} திறக்கிறேன்:', te: 'నేను {p}, {q} తెరిచాను:', es: 'Yo giro la {p} y la {q}:', fr: 'Je retourne la {p} et la {q} :', de: 'Ich drehe {p} und {q} um:' },
+    GOT: { en: '{a} twice, a pair for me!', hi: 'दोनों {a}, जोड़ी मेरी!', gu: 'બંને {a}, જોડી મારી!', mr: 'दोन्ही {a}, जोडी माझी!', bn: 'দুটোই {a}, জোড়া আমার!', ta: 'இரண்டும் {a}, ஜோடி எனக்கு!', te: 'రెండూ {a}, జత నాది!', es: 'dos veces {a}, ¡pareja para mí!', fr: 'deux fois {a}, une paire pour moi !', de: 'zweimal {a}, ein Paar für mich!' },
+    NEXT: { en: 'Your turn: two cards.', hi: 'आपकी बारी: दो कार्ड।', gu: 'તમારો વારો: બે કાર્ડ.', mr: 'तुमची पाळी: दोन कार्डं.', bn: 'আপনার পালা: দুটো কার্ড।', ta: 'உங்கள் முறை: இரண்டு அட்டைகள்.', te: 'మీ వంతు: రెండు కార్డులు.', es: 'Te toca: dos cartas.', fr: 'À toi : deux cartes.', de: 'Du bist dran: zwei Karten.' },
+    PICTURES: PICTURES,
+    deal: function (level, starts) {
+      var six = mixed(PICTURES.map(function (_, i) { return i; })).slice(0, CARDS / 2);
+      this.cards = mixed(six.concat(six)); this.owner = Array(CARDS).fill(''); this.shown = []; this.first = -1; this.known = {}; this.keep = KEEP[level]; this.pairs = { X: 0, O: 0 }; this.end = '';
+      return { say: starts === 'O' ? this.reply() : [[this.ASK]], end: '' };
+    },
+    name: function (i) { return PICTURES[this.cards[i]].name; },
+    see: function (i) { if (Math.random() < this.keep) this.known[i] = this.cards[i]; },
+    turn: function (a, b, who) {   // two cards are open; true when they are a pair
+      this.see(a); this.see(b);
+      if (this.cards[a] !== this.cards[b]) { this.shown.push(a, b); return false; }
+      this.owner[a] = this.owner[b] = who; this.pairs[who]++; delete this.known[a]; delete this.known[b];
+      if (this.owner.every(Boolean)) this.end = this.pairs.X > this.pairs.O ? 'X' : this.pairs.O > this.pairs.X ? 'O' : '=';
+      return true;
+    },
+    pick: function () {   // my two cards, from what I remember and nothing else
+      var me = this, mem = Object.keys(this.known).map(Number), fresh, a, b;
+      function twin(i, card) { return mem.find(function (k) { return k !== i && me.known[k] === card; }); }
+      a = mem.find(function (i) { return twin(i, me.known[i]) !== undefined; });
+      if (a !== undefined) return [a, twin(a, this.known[a])];
+      fresh = mixed(this.owner.map(function (_, i) { return i; }).filter(function (i) { return !me.owner[i] && !(i in me.known); }));
+      if (!fresh.length) return mixed(mem).slice(0, 2);
+      a = fresh[0]; b = twin(a, this.cards[a]);   // now it is open, so I may look at it
+      return [a, b !== undefined ? b : fresh.length > 1 ? fresh[1] : mixed(mem)[0]];
+    },
+    reply: function () {
+      for (var say = [], got = true; got && !this.end;) {
+        var two = this.pick(), a = two[0], b = two[1]; got = this.turn(a, b, 'O');
+        say.push([this.MINE, { p: a + 1, q: b + 1 }], got ? [this.GOT, { a: this.name(a) }] : [this.MISS, { a: this.name(a), b: this.name(b) }]);
+      }
+      return this.end ? say : say.concat([[this.NEXT]]);
+    },
+    put: function (move) {   // a card, 0 to 11, or two at once: 100 * (first + 1) + second
+      var a = move >= 100 ? Math.floor(move / 100) - 1 : this.first, b = move >= 100 ? move % 100 : move;
+      if (this.first >= 0 && move >= 100) { if (b === this.first) b = a; else if (a !== this.first) return { say: [[this.ONE, { p: this.first + 1, a: this.name(this.first) }]], end: '' }; a = this.first; }
+      if (a === b || this.owner[b] || (a >= 0 && this.owner[a])) return { say: [[this.OPEN]], end: '' };
+      this.shown = [];
+      if (a < 0) { this.first = b; return { say: [[this.ONE, { p: b + 1, a: this.name(b) }]], end: '' }; }
+      this.first = -1;
+      if (this.turn(a, b, 'X')) return { say: [[this.PAIR, { a: this.name(a) }]].slice(this.end ? 1 : 0), end: this.end };
+      return { say: [[this.MISS, { a: this.name(a), b: this.name(b) }]].concat(this.reply()), end: this.end };
+    },
+    close: function () { this.shown = []; return { say: [[this.NEXT]], end: '' }; },   // the cards turn back; the screen must not name them any longer
+    read: function (text) {
+      function card(w) { var n = number(w); return n >= 1 && n <= CARDS ? n : 0; }
+      var t = plain(text), n = number(t), two = null;
+      if (card(t)) return n - 1;
+      if (n > CARDS) {   // "3 7", heard as 37
+        var s = String(n), ways = [1, 2].map(function (k) { return [s.slice(0, k), s.slice(k)]; }).filter(function (w) { return card(w[0]) && card(w[1]) && w[1][0] !== '0'; });
+        two = ways.length === 1 ? ways[0] : null;
+      } else {
+        two = t.split(/ (?:and|n|with|&|\+|और|અને|ને|आणि|আর|এবং|ও|மற்றும்|మరియు|y|et|und) /);
+        if (two.length === 1) { var w = t.split(' '); if (w.length === 2) two = w; }
+      }
+      return two && two.length === 2 && card(two[0]) && card(two[1]) ? 100 * card(two[0]) + card(two[1]) - 1 : -1;
+    },
+    about: function () {
+      var me = this, left = this.owner.map(function (o, i) { return o ? 0 : i + 1; }).filter(Boolean);
+      return 'Memory cards, ' + CARDS + ' cards face down, find the pairs. Pairs found: they ' + this.pairs.X + ', you ' + this.pairs.O + '. Cards still down: ' + (left.join(', ') || 'none') + '.' +
+        (this.first >= 0 ? ' They turned card ' + (this.first + 1) + ' (' + this.name(this.first).en + ') and have to say the second.' : '') + (this.shown.length ? ' Open for a moment: ' + this.shown.map(function (i) { return i + 1 + ' ' + me.name(i).en; }).join(', ') + '.' : '') +
+        ' They say two card numbers. You do not know what is under the other cards: never name one or give a hint where it is.';
+    }
+  };
+  window.Games = { four: four, hands: hands, number: guess, snakes: snakes, memory: memory, column: top, cells: H };
 })();

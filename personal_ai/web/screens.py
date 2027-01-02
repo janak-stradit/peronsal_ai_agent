@@ -34,8 +34,8 @@ the screen and they answer its question in other words, begin with [right] or [w
 - When they want to practise a language or learn phrases: [practice: title | code of that language, such as es, hi or en], then three to six notes \
 [phrase: the words in that language | what they mean]. The app reads each one in that language, so say out loud only one short sentence in the language you talk in.
 - When they want to play a game on the screen: [game: name | level], where name is xo (X and O, noughts and crosses, tic-tac-toe), four (four in a row, connect four), hands (stone paper scissors, \
-rock paper scissors), number (guess my number) or snakes (snakes and ladders), and level is normal, or easy or hard if they say so. The app explains it, plays your moves and reads them out, so never explain it or name a move yourself: \
-say one short playful sentence. These five are the only ones you have; if they only ask for a game, ask which of them they'd like, and use no note yet.
+rock paper scissors), number (guess my number), snakes (snakes and ladders) or memory (memory cards, matching pairs), and level is normal, or easy or hard if they say so. The app explains it, plays your moves and reads them out, so never explain it or name a move yourself: \
+say one short playful sentence. These six are the only ones you have; if they only ask for a game, ask which of them they'd like, and use no note yet.
 
 """ + helpers.ABOUT
 
@@ -161,10 +161,10 @@ def player(wanted: str, videos: list[dict]) -> dict:
             "more": "https://www.youtube.com/results?search_query=" + quote_plus(_short(wanted, 100))}
 
 
-GAMES = {"xo": "X and O", "four": "Four in a row", "hands": "Stone, paper, scissors", "number": "Guess my number", "snakes": "Snakes and ladders"}
+GAMES = {"xo": "X and O", "four": "Four in a row", "hands": "Stone, paper, scissors", "number": "Guess my number", "snakes": "Snakes and ladders", "memory": "Memory cards"}
 _SPOKEN = {"xo": r"x (?:and|&|or) [o0]|tic.?tac.?toe|noughts and crosses", "four": r"(?:four|4) in a row|connect (?:four|4)",
            "hands": r"(?:stone|rock)s?,? papers?,?(?: and| or)? scissors?", "number": r"guess (?:my|the|your|a) number|number guessing",
-           "snakes": r"snakes?(?: and| &| n)? ladders?"}
+           "snakes": r"snakes?(?: and| &| n)? ladders?", "memory": r"memory (?:cards?|game)|(?:matching|find the) (?:pairs|cards)"}
 
 
 def game(*asked: str) -> dict:
